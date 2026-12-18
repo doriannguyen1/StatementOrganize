@@ -200,6 +200,24 @@ def account_balances(conn, month):
                                       "balance_cents", "last_date"])
 
 
+def checked_accounts(conn, month):
+    """Ids of the accounts marked as checked for 'YYYY-MM'."""
+    return {r[0] for r in conn.execute(
+        "SELECT account_id FROM account_checks WHERE month = ?", (month,))}
+
+
+def set_account_checks(conn, month, account_ids, checked):
+    """Mark (checked=True) or unmark the given accounts for 'YYYY-MM'."""
+    with conn:
+        for account_id in account_ids:
+            if checked:
+                conn.execute("INSERT OR IGNORE INTO account_checks(account_id, month) VALUES (?, ?)",
+                             (int(account_id), month))
+            else:
+                conn.execute("DELETE FROM account_checks WHERE account_id = ? AND month = ?",
+                             (int(account_id), month))
+
+
 def monthly_summary(conn, month):
     """Everything the Monthly page shows, for 'YYYY-MM'.
 

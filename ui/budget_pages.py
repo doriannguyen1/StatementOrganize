@@ -180,21 +180,52 @@ def _monthly(conn):
 
     # Accounts
     st.subheader("Accounts")
-    acc = s["accounts"]
+    _accounts_table(conn, month, s["accounts"])
+
+
+def _accounts_table(conn, month, acc):
+    """Account balances with a Checked box per account, saved for this month.
+    The Total row's box checks or unchecks every account at once."""
+    checked = br.checked_accounts(conn, month)
     aview = pd.DataFrame({
-        "Account": acc["Account"], "Type": acc["kind"].str.title(),
+        "Account": acc["Account"],
         "Spent": acc["spent_cents"] / 100.0,
         "Balance": acc["balance_cents"] / 100.0,
-        "Last transaction": pd.to_datetime(acc["last_date"]).dt.date,
+        "Type": acc["kind"].str.title(),
+        "Checked": acc["account_id"].isin(checked),
     })
     aview = _total_row(aview, "Account", sum_cols=["Spent", "Balance"])
-    aview.loc[aview.index[-1], "Type"] = ""
-    st.dataframe(aview, hide_index=True, column_config={
-        "Spent": st.column_config.NumberColumn("Spent this month", format="dollar"),
-        "Balance": st.column_config.NumberColumn("Balance at month end", format="dollar",
-                                                 help="Includes everything up to the last day of the month"),
-        "Last transaction": st.column_config.DateColumn("Last transaction", format="MMM D, YYYY"),
-    })
+    total = aview.index[-1]
+    aview.loc[total, "Type"] = ""
+    aview.loc[total, "Checked"] = bool(len(acc)) and bool(aview["Checked"].iloc[:-1].all())
+    aview["Checked"] = aview["Checked"].astype(bool)
+
+    edited = st.data_editor(
+        aview, hide_index=True, key=f"acct_checks_{month}_{st.session_state.get('acct_v', 0)}",
+        height=35 * (len(aview) + 1) + 3,  # every row, so the Total box is in view
+        disabled=["Account", "Spent", "Balance", "Type"],
+        column_config={
+            "Spent": st.column_config.NumberColumn("Spent this month", format="dollar"),
+            "Balance": st.column_config.NumberColumn(
+                "Balance at month end", format="dollar",
+                help="Includes everything up to the last day of the month"),
+            "Checked": st.column_config.CheckboxColumn(
+                "Checked", help="Tick an account once its balance matches your bank. "
+                                "Saved for this month; the Total box ticks them all."),
+        })
+
+    ids = acc["account_id"].tolist()
+    if edited.loc[total, "Checked"] != aview.loc[total, "Checked"]:
+        br.set_account_checks(conn, month, ids, bool(edited.loc[total, "Checked"]))
+    else:
+        changed = edited["Checked"].iloc[:-1] != aview["Checked"].iloc[:-1]
+        if not changed.any():
+            return
+        for value in (True, False):
+            rows = changed & (edited["Checked"].iloc[:-1] == value)
+            br.set_account_checks(conn, month, [ids[i] for i in rows[rows].index], value)
+    _bump("acct_v")
+    st.rerun()
 
 
 def _status(category_id, remaining, used, spent):
