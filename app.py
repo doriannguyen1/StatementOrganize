@@ -24,6 +24,20 @@ from utils.settings import (SETTINGS_PATH, default_settings, load_settings, pars
 
 st.set_page_config(page_title="StatementOrganize", page_icon="💳", layout="wide")
 
+# The theme colors live in .streamlit/config.toml; this adds what the config
+# can't: lighter cards on the grey page and a dark header bar.
+THEME_CSS = """
+<style>
+header[data-testid="stHeader"] { background: #2b333f; }
+header[data-testid="stHeader"] * { color: #e6eaf0 !important; }
+[data-testid="stMetric"] {
+    background: #eef0f3;
+    box-shadow: 0 1px 3px rgba(28, 34, 43, 0.12);
+}
+</style>
+"""
+st.markdown(THEME_CSS, unsafe_allow_html=True)
+
 COLS = ["Date", "Amount", "Description", "Category", "Account", "Section"]
 NEW_CATEGORY = "➕ New category…"
 CSV_MIME = "text/csv"
@@ -197,7 +211,7 @@ def render_summary(processed, settings):
 
         st.subheader("Spending by category")
         chart_col, table_col = st.columns([3, 2])
-        chart = alt.Chart(by_cat).mark_bar(color="#2a78d6", cornerRadiusEnd=4).encode(
+        chart = alt.Chart(by_cat).mark_bar(color="#0f7c86", cornerRadiusEnd=4).encode(
             x=alt.X("Amount:Q", title="Amount ($)", scale=alt.Scale(zero=True)),
             y=alt.Y("Category:N", title=None, sort="-x"),
             tooltip=["Category", alt.Tooltip("Amount:Q", format="$,.2f")],
