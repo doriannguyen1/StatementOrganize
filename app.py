@@ -211,7 +211,7 @@ def render_summary(processed, settings):
 
         st.subheader("Spending by category")
         chart_col, table_col = st.columns([3, 2])
-        chart = alt.Chart(by_cat).mark_bar(color="#0f7c86", cornerRadiusEnd=4).encode(
+        chart = alt.Chart(by_cat).mark_bar(color="#00869b", cornerRadiusEnd=4).encode(
             x=alt.X("Amount:Q", title="Amount ($)", scale=alt.Scale(zero=True)),
             y=alt.Y("Category:N", title=None, sort="-x"),
             tooltip=["Category", alt.Tooltip("Amount:Q", format="$,.2f")],

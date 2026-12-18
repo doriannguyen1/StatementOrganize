@@ -10,6 +10,7 @@ import os
 import pandas as pd
 import streamlit as st
 
+import budget_charts as bc
 from utils import budget_db as bdb
 from utils import budget_reports as br
 
@@ -133,6 +134,10 @@ def _monthly(conn):
 
     # Expenses
     st.subheader("Spending by category")
+    chart = bc.budget_vs_spent(s["expenses"])
+    if chart is not None:
+        st.altair_chart(chart, use_container_width=True)
+        st.caption("Bars are what you spent; the dark mark is the budget (including rollover).")
     e = s["expenses"].copy()
     available = e["budgeted_cents"] + e["rollover_cents"].fillna(0)
     e["Used"] = [min(max(sp / av, 0), 1) if av > 0 else (1.0 if sp > 0 else 0.0)
@@ -231,19 +236,27 @@ def _annual(conn):
     st.dataframe(summary, hide_index=True, column_config=money_cols)
     st.caption("Spending here includes every category (also ones left out of the monthly “Spent” total).")
 
-    chart = pd.DataFrame({
-        "Month": br.MONTH_LABELS,
-        "Income": list(summary.iloc[0][br.MONTH_LABELS]),
-        "Spending": list(summary.iloc[1][br.MONTH_LABELS]),
-    })
     st.subheader("Income and spending by month")
-    st.bar_chart(chart, x="Month", y=["Income", "Spending"], color=["#0f7c86", "#e0792f"],
-                 stack=False, sort=False, x_label="", y_label="Amount ($)", height=320)
+    st.altair_chart(bc.income_vs_spending(a["summary"]), use_container_width=True)
+
+    st.subheader("Saved each month")
+    st.altair_chart(bc.monthly_savings(a["summary"]), use_container_width=True)
 
     st.subheader("Income by category")
     st.dataframe(_with_grid_total(br.grid_dollars(a["income"])), hide_index=True,
                  column_config=money_cols)
     st.subheader("Spending by category")
+    ranked = bc.categories_by_total(a["expenses"])
+    if ranked:
+        st.markdown("**Month by month**")
+        picked = st.multiselect(
+            "Categories to compare", ranked, default=ranked[:3], max_selections=len(bc.SERIES),
+            key=f"trend_categories_{year}", help="Up to five; starts with your three biggest.")
+        trend = bc.category_trends(a["expenses"], a["summary"], picked)
+        if trend is not None:
+            st.altair_chart(trend, use_container_width=True)
+        st.markdown(f"**Total for {year}**")
+        st.altair_chart(bc.category_totals(a["expenses"]), use_container_width=True)
     st.dataframe(_with_grid_total(br.grid_dollars(a["expenses"])), hide_index=True,
                  column_config=money_cols)
 
