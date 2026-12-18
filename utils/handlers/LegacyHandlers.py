@@ -1,30 +1,31 @@
-import csv
-
 from utils.Helper import cleanBilt, cleanC1
+from utils.transactions import txn
+
+
+def _legacy_parse(rows, clean):
+    """Old column-shuffling cleaners. Output rows are written exactly as cleaned."""
+    out = []
+    for row in rows:
+        try:
+            cleaned = clean(list(row))
+        except IndexError:
+            continue
+        padded = cleaned + [""] * 3
+        out.append(txn(padded[0], padded[1], padded[2], raw=cleaned))
+    return out
+
 
 class C1Handler:
-    """Handler for Capital One (non-Venture) card statements."""
-    
+    """Capital One (older export format)."""
+
     @staticmethod
-    def process(reader, writer, filename):
-        """Process C1 CSV data using legacy cleaning function."""
-        for row in reader:
-            try:
-                row = cleanC1(row)
-                writer.writerow(row)
-            except IndexError:
-                pass
+    def parse(rows, filename, settings):
+        return _legacy_parse(rows, cleanC1)
 
 
 class BiltHandler:
-    """Handler for Bilt credit card statements."""
-    
+    """Bilt (older export format)."""
+
     @staticmethod
-    def process(reader, writer, filename):
-        """Process Bilt CSV data using legacy cleaning function."""
-        for row in reader:
-            try:
-                row = cleanBilt(row)
-                writer.writerow(row)
-            except IndexError:
-                pass
+    def parse(rows, filename, settings):
+        return _legacy_parse(rows, cleanBilt)

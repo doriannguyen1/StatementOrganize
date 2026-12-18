@@ -1,63 +1,83 @@
 # StatementOrganize
 
-A Python utility that normalizes and organizes bank statement CSV files from multiple financial institutions into a consistent format.
+A small app that cleans up the CSV files you download from your bank and credit card sites.
+It puts every transaction in the same layout (Date, Amount, Description, Category, Account),
+fills in categories from keywords you choose, and shows where your money went.
 
-## Overview
+Everything runs on your own computer. Nothing is uploaded anywhere.
 
-StatementOrganize processes CSV export files from different banks and credit card providers, standardizing them by:
-- cleaning and normalizing transaction rows
-- applying bank-specific parsing rules
-- categorizing expenses and income where needed
-- writing the result to the output folder in a consistent structure
+## Supported banks and cards
 
-## Supported Banks/Cards
+- **Chase** (the card is identified by the last 4 digits in the file name, e.g. `Chase0611_Activity.csv`)
+- **Capital One** (the `transaction_download.csv` export)
+- **American Express** (the `activity.csv` export)
+- **Ally Bank** checking
+- Older Capital One and Bilt exports (no category editing)
 
-- **Chase**
-- **Capital One (C1)**
-- **Bilt**
-- **American Express (Amex)**
-- **Ally**
+The app recognizes the bank from the file's columns. If it guesses wrong, pick the right one from the dropdown.
 
-## How to Use
+## Getting started
 
-1. Place raw CSV files in the `input/` folder.
-2. Run the app from the project root:
-   ```bash
-   python Main.py
-   ```
-3. Cleaned CSV files will be written to the `output/` folder.
+### 1. Install Python (once)
 
-## Current Project Structure
+Download it from <https://www.python.org/downloads/>.
+On Windows, tick **"Add python.exe to PATH"** during install.
 
-- **Main.py** - project entry point
-- **README.md** - project documentation
-- **input/** - raw statement files
-- **output/** - processed statement files
-- **utils/** - shared utilities and processing logic
-  - `Reader.py` - routes files to the correct handler
-  - `Categories.py` - category keyword mappings
-  - `Helper.py` - legacy helper functions
-  - `Utils.py` - generic helpers like string contains checks
-  - `handlers/` - bank/card-specific handlers
-    - `ChaseHandler.py`
-    - `AmexHandler.py`
-    - `C1VentureHandler.py`
-    - `AllyHandler.py`
-    - `LegacyHandlers.py`
+### 2. Start the app
 
-## Processing Logic
+- **Windows:** double-click `Start StatementOrganize (Windows).bat`
+- **Mac:** double-click `Start StatementOrganize (Mac).command`
+  (the first time, right-click it → **Open** to get past the security warning)
 
-The app identifies the file type from the filename and routes it to the matching handler:
-- filenames containing "chase" → `ChaseHandler`
-- filenames containing "c1 venture", "venture", or "transaction_download" → `C1VentureHandler`
-- filenames containing "c1" → legacy `C1Handler`
-- filenames containing "bilt" → legacy `BiltHandler`
-- filenames containing "amex" or "activity" → `AmexHandler`
-- filenames containing "ally" or "transactions" → `AllyHandler`
+The first start takes a minute while it installs what it needs. The app then opens in your browser.
+Keep the black window open while you use it, and close it when you're done.
 
-## Notes
+### 3. Use it
 
-- Original input files are not overwritten.
-- Output files keep the same name as the source file.
-- Malformed or partial rows are skipped gracefully.
-- The code is organized into a dedicated `utils` package to keep the project easier to maintain.
+1. On your bank's or card's website, download your transactions as **CSV**.
+2. Drag the files onto the **Organize** page.
+3. Check the categories. Click a cell to change one. Rows marked **CREDIT** are payments or refunds
+   and aren't counted as spending.
+4. For merchants with no category, open **Teach it new categories**, pick a merchant and a category.
+   It remembers the rule for next time.
+5. Download each cleaned file, one combined CSV, or a zip of everything.
+
+## Settings
+
+The **Settings** page lets you:
+
+- add, rename, reorder and delete **categories**, and edit each one's **keywords**.
+  A transaction gets the first category (top to bottom) with a keyword found in its description.
+  Keywords are case-sensitive.
+- name your **cards** by their last 4 digits, and set default account names
+- adjust how **Ally Bank** transactions are sorted into income, expenses and transfers
+- **back up**, restore, or reset your settings. "Start blank" clears all categories if you want to build your own.
+
+Your settings are saved in `settings.json` in this folder (it isn't committed to git).
+The starter template is `utils/default_settings.json`.
+
+## Command-line use
+
+The original workflow still works: put CSVs in `input/`, then run
+
+```bash
+python Main.py
+```
+
+and the cleaned files appear in `output/`, using the same settings as the app.
+
+To run the app from a terminal instead of the Start script:
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+## Project layout
+
+- `app.py`: the app (Organize and Settings pages)
+- `Main.py`: command-line version
+- `utils/Reader.py`: detects the bank, runs its handler, and lays out the output CSV
+- `utils/handlers/`: one parser per bank
+- `utils/Categories.py`: keyword → category matching
+- `utils/settings.py`, `utils/default_settings.json`: loading and saving settings

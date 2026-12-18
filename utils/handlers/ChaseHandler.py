@@ -1,50 +1,35 @@
-import csv
-
 from utils.Categories import get_category
+from utils.transactions import card_name_from_last4, fmt_amount, txn
+
+
+def _num(value):
+    try:
+        return float(value)
+    except ValueError:
+        return 0.0
+
 
 class ChaseHandler:
-    """Handler for Chase credit card statements."""
-    
+    """Chase credit cards.
+
+    Columns: Transaction Date, Post Date, Description, Category, Type, Amount, Memo
+    The card is identified by the last 4 digits in the file name (e.g. Chase0611_...).
+    """
+
     @staticmethod
-    def process(reader, writer, filename):
-        """Process Chase CSV data."""
-        for row in reader:
-            try:
-                date = row[0]
-                description = row[2]
-                amount = row[5]
-                
-                # Convert negative amounts to positive
-                try:
-                    amt_float = float(amount)
-                    if amt_float < 0:
-                        amount = str(abs(amt_float))
-                except:
-                    pass
-                
-                # Get category
-                category = get_category(description)
-                
-                # Determine card type from filename
-                card_type = ChaseHandler.get_card_type(filename)
-                
-                new_row = [date, amount, description, category, card_type]
-                writer.writerow(new_row)
-            except IndexError:
-                pass
-    
-    @staticmethod
-    def get_card_type(filename):
-        """Determine Chase card type from filename."""
-        if "0611" in filename:
-            return "Chase Sapphire Reserve"
-        elif "3676" in filename:
-            return "Chase Freedom Unlimited"
-        elif "8495" in filename:
-            return "Chase Sapphire Preferred"
-        elif "9243" in filename:
-            return "Chase Freedom Flex"
-        elif "0809" in filename:
-            return "Chase United Explorer"
-        else:
-            return "Chase"
+    def parse(rows, filename, settings):
+        account = card_name_from_last4(filename, settings, settings["account_names"]["chase"])
+        out = []
+        for row in rows:
+            if len(row) < 6 or row[0].strip().lower() == "transaction date":
+                continue
+            description = row[2]
+            out.append(txn(
+                row[0],
+                fmt_amount(row[5], make_positive=True),
+                description,
+                get_category(description, settings),
+                account,
+                "CREDIT" if _num(row[5]) > 0 else "",
+            ))
+        return out

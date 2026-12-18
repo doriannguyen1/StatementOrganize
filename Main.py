@@ -1,14 +1,20 @@
+"""Command-line version: processes every CSV in input/ into output/.
+
+For the friendlier app, run:  streamlit run app.py  (or the Start script).
+"""
+
 import os
+
 from utils.Reader import Reader
+from utils.settings import load_settings
 
 
 def main():
-    main_reader = Reader()
-    input_folder = 'input'
-    for filename in os.listdir(input_folder):
-        if filename.endswith('.csv') or filename.endswith('.CSV'):
+    reader = Reader(load_settings())
+    for filename in os.listdir("input"):
+        if filename.lower().endswith(".csv"):
             print(f"Processing file: {filename}")
-            main_reader.read(filename)
+            reader.read(filename)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "name": "Groceries",
+      "keywords": [
+        "WEGMANS",
+        "TRADER JOE",
+        "H MART",
+        "WHOLE FOODS",
+        "WHOLEFDS",
+        "MARUFUJI",
+        "BODOS BAGELS",
+        "COSTCO WHSE",
+        "PAYPAL *COOKUNITYIN",
+        "SQ *ROAMING STONE"
+      ]
+    },
+    {
+      "name": "Transportation",
+      "keywords": [
+        "UBER",
+        "LYFT",
+        "TAXI",
+        "PARKING",
+        "MARTA",
+        "MBTA",
+        "E Z PASS",
+        "EZPASSVA",
+        "NYCT PAYGO",
+        "SAFEWAY FUEL",
+        "COSTCO GAS",
+        "EXXONMOBIL",
+        "OURISMAN",
+        "LIMOUSINE WEB",
+        "VENTRA MOBILE",
+        "METRO",
+        "7-ELEVEN",
+        "VIRGINATLAI"
+      ]
+    },
+    {
+      "name": "Healthcare",
+      "keywords": [
+        "HAIR STORY",
+        "PHARMACY",
+        "BE WELL PHARM",
+        "CVS/PHARMACY",
+        "QUESTHEALTH",
+        "MED*VHC",
+        "ENDOCRINOLOG"
+      ]
+    },
+    {
+      "name": "Gaming/TCG",
+      "keywords": [
+        "DISCORD",
+        "RIOT GAMES",
+        "BESTBUY",
+        "SP GAMING GIANT",
+        "SENPAI'S CORNER"
+      ]
+    },
+    {
+      "name": "Pookie Purchase",
+      "keywords": [
+        "ETSY",
+        "UPS",
+        "EDENFANTASYS",
+        "SARANG SOCIETY",
+        "ALLIANZ EVENT",
+        "STUBHUB",
+        "USPS",
+        "TARGET"
+      ]
+    },
+    {
+      "name": "Clothing",
+      "keywords": [
+        "UNIQLO",
+        "REI",
+        "BLOOMINGDALES",
+        "URBAN OUTFITTERS",
+        "Muji",
+        "MARSHALLS",
+        "ALLEN EDMONDS",
+        "KINOKUNIYA",
+        "RAG-O-RAMA",
+        "SEPHORA"
+      ]
+    },
+    {
+      "name": "JPN2026",
+      "keywords": [
+        "FAMILYMART",
+        "SEVEN-ELEVEN",
+        "GINZA",
+        "BOOKOFF",
+        "TAKASHIMAYA",
+        "MOFUSAND",
+        "DAISO",
+        "SHIBUYA LOFT",
+        "MUJIRUSHIRYOHIN",
+        "D DONQUIJOTE",
+        "KIDDYLAND",
+        "HANDS SHINJUKU",
+        "MS AKIHABARA",
+        "MOBILE SUICA",
+        "TRANSATEL",
+        "JRC SMART",
+        "COT*HTL",
+        "MATSUMOTOKIYOSHI",
+        "PARCO",
+        "DAIMARU",
+        "LALAPORT",
+        "KYOTO",
+        "SHINSAIBASHI",
+        "KOREAN AIR",
+        "OSAKA HARUKAS",
+        "HEP FIVE",
+        "CRYSTAL WORLD",
+        "MOMOTARO JEANS",
+        "SAKAI DENSKO",
+        "GS25",
+        "MYONGDONG",
+        "STARFIELD COEX",
+        "SHINSEGAE DUTY"
+      ]
+    },
+    {
+      "name": "Anime + Kpop",
+      "keywords": [
+        "KINOKUNIYA",
+        "GOODWILL",
+        "BARNES & NOBLE"
+      ]
+    },
+    {
+      "name": "Rocks",
+      "keywords": [
+        "PAYPAL *AMEROSE",
+        "PAYPAL *MINERSKING"
+      ]
+    },
+    {
+      "name": "Fun",
+      "keywords": [
+        "FANDANGO",
+        "eBay",
+        "BUC-EE'S",
+        "TM *YOASOBI",
+        "TM *TIFFANY",
+        "TM *DOLLHOUSE",
+        "SHORT PUMP"
+      ]
+    },
+    {
+      "name": "Vacation",
+      "keywords": [
+        "COT*HTL",
+        "SEATS.AERO",
+        "BESTBUS",
+        "DCA FOOD",
+        "ART INST",
+        "POP MART",
+        "ROSCOES TAVERN",
+        "TST* DORIAN",
+        "PHOTOBOOTH",
+        "DOG HAUS",
+        "EXPEDIA",
+        "FRONTIER",
+        "UNITED",
+        "PRINCE HOTELS",
+        "CANDEO",
+        "HINOMARUJIDOSHIYA"
+      ]
+    },
+    {
+      "name": "Fitness",
+      "keywords": [
+        "SPORTROCK",
+        "PureGym"
+      ]
+    },
+    {
+      "name": "Housing",
+      "keywords": [
+        "IKEA",
+        "STATE FARM INSURANCE",
+        "THUMA"
+      ]
+    },
+    {
+      "name": "Eating Out",
+      "keywords": [
+        "UMAI RAMEN",
+        "TST*",
+        "JMT KITCHEN",
+        "ARMK CAPITAL",
+        "RAMEN AND RICE",
+        "CAPITAL ONE",
+        "CAFE",
+        "DUNKIN",
+        "TACO BELL",
+        "TACO ZOCALO",
+        "CHICK-FIL-A",
+        "CHINA WOK",
+        "FLOUR BAKERY",
+        "POTLUCK CAFE",
+        "MOLLY TEA",
+        "FELIPES TAQUERIA",
+        "SQ *",
+        "HEYTEA",
+        "BON TEA",
+        "SULMONA RESTAURANT",
+        "SNACK*",
+        "YUME GA ARUKA",
+        "NEVER ON SUNDAY",
+        "PERI PERI GRILL",
+        "GOHAN",
+        "CITY WINERY",
+        "ARDEN'S GARDEN",
+        "Sunday",
+        "THAI PAPAYA",
+        "TOUS LES JOURS",
+        "STARBUCKS",
+        "CORA COFFEE",
+        "YAKITORIYA",
+        "WAGYUYAKINIKU",
+        "COSTCO",
+        "BRESCA",
+        "VITGOEL",
+        "BIRDS EYE THAI",
+        "BREEZE BAKERY",
+        "POKI DC",
+        "COFFEE",
+        "JINZU",
+        "TORITOSHI",
+        "JR EAST",
+        "COCOICHIBANYA",
+        "KATSUGYUSANJO",
+        "SHIBUYA",
+        "WENDY'S",
+        "DAIKOKU",
+        "BOOKOFF",
+        "HAMTON SOCIAL",
+        "BRONSON BIER",
+        "SHACK",
+        "Hair of the Dog"
+      ]
+    },
+    {
+      "name": "Misc.",
+      "keywords": [
+        "GOOGLE *YouTube",
+        "APPLE.COM/BILL",
+        "AMAZON MKTPL",
+        "AMAZON PRIME",
+        "AMAZON RETA",
+        "Amazon",
+        "TELECHARGE",
+        "FREETAXUSA",
+        "CAPITAL ONE CENTER",
+        "WEB ANGELIKA",
+        "GEORGIA TECH",
+        "DEPARTMENT MOTOR",
+        "GlobalE",
+        "WALMART",
+        "PARCHMENT",
+        "SPOTIFY",
+        "WM ",
+        "Wedding Gift",
+        "IRS",
+        "WALGREENS",
+        "DISCORD"
+      ]
+    },
+    {
+      "name": "Fronting The Check",
+      "keywords": [
+        "Fronting The Check"
+      ]
+    }
+  ],
+  "account_names": {
+    "chase": "Chase",
+    "c1_venture": "C1 VentureX",
+    "amex": "Amex Gold",
+    "ally": "Ally Checking"
+  },
+  "cards_by_last4": {
+    "0611": "Chase Sapphire Reserve",
+    "3676": "Chase Freedom Unlimited",
+    "8495": "Chase Sapphire Preferred",
+    "9243": "Chase Freedom Flex",
+    "0809": "Chase United Explorer"
+  },
+  "ally": {
+    "income_sources": [
+      "VENMO CASHOUT",
+      "CAPITAL ONE SERV REG.SALARY",
+      "MSPBNA ACH TRNSFR",
+      "PAYPAL TRANSFER",
+      "Interest Paid",
+      "CAPITAL ONE SERV PAYROLL",
+      "ATM Fee Reimbursement",
+      "JP Morgan Chase PAYMENT~",
+      "FIDELITY INVESTM CLAIM REIM"
+    ],
+    "expense_sources": [
+      "VENMO PAYMENT",
+      "BILT CARD HOUSING",
+      "VENMO *",
+      "DOMINION ENERGY BILLPAY"
+    ],
+    "transfer_in_sources": [
+      "Overdraft Transfer from Savings Account",
+      "Internet transfer from Savings account"
+    ],
+    "transfer_out_sources": [
+      "SCHWAB BROKERAGE MONEYLINK",
+      "CHASE CREDIT CRD AUTOPAY",
+      "WF Credit Card AUTO PAY",
+      "CAPITAL ONE CRCARDPMT",
+      "AMEX EPAYMENT ACH PMT",
+      "Internet transfer to Savings account",
+      "ADVS ED SERV PPD STUDNTLOAN",
+      "CITI AUTOPAY PAYMENT",
+      "Internet transfer from Savings account XXXXXX9263",
+      "BILT CARD PMT",
+      "CHASE CREDIT CRD EPAY"
+    ],
+    "income_rules": [
+      {
+        "keyword": "CAPITAL ONE",
+        "also_requires": "",
+        "category": "Capital One"
+      },
+      {
+        "keyword": "MSPBNA",
+        "also_requires": "",
+        "category": "Capital One"
+      },
+      {
+        "keyword": "FIDELITY INVESTM",
+        "also_requires": "",
+        "category": "Capital One"
+      },
+      {
+        "keyword": "PAYPAL",
+        "also_requires": "",
+        "category": "PayPal"
+      },
+      {
+        "keyword": "VENMO",
+        "also_requires": "",
+        "category": "Venmo"
+      },
+      {
+        "keyword": "Zelle",
+        "also_requires": "",
+        "category": "Zelle"
+      }
+    ],
+    "income_default": "Misc",
+    "expense_rules": [
+      {
+        "keyword": "AUTOMATIC PAYMENT",
+        "also_requires": "THANK YOU",
+        "category": "Ally Checking"
+      },
+      {
+        "keyword": "DOMINION ENERGY",
+        "also_requires": "",
+        "category": "Housing"
+      },
+      {
+        "keyword": "BILLPAY",
+        "also_requires": "",
+        "category": "Housing"
+      },
+      {
+        "keyword": "BILT CARD HOUSING",
+        "also_requires": "",
+        "category": "Housing"
+      },
+      {
+        "keyword": "Zelle payment",
+        "also_requires": "",
+        "category": "Housing"
+      },
+      {
+        "keyword": "FAMILYMART",
+        "also_requires": "",
+        "category": "JPN2026"
+      },
+      {
+        "keyword": "SEVEN BANK",
+        "also_requires": "",
+        "category": "JPN2026"
+      },
+      {
+        "keyword": "VENMO *TANYA MEKA",
+        "also_requires": "",
+        "category": "Pookie Purchase"
+      },
+      {
+        "keyword": "APPLE CASH SENT MONEY",
+        "also_requires": "",
+        "category": "Fun"
+      },
+      {
+        "keyword": "IRS USATAXPYMT",
+        "also_requires": "",
+        "category": "Misc."
+      }
+    ],
+    "expense_default": ""
+  }
+}

@@ -1,23 +1,24 @@
-import csv
-
 from utils.Categories import get_category
+from utils.transactions import fmt_amount, txn
+
 
 class AmexHandler:
-    """Handler for Amex credit card statements."""
-    
+    """American Express. Columns: Date, Description, Amount"""
+
     @staticmethod
-    def process(reader, writer, filename):
-        """Process Amex CSV data."""
-        for row in reader:
-            try:
-                date = row[0]
-                description = row[1]
-                amount = row[2]
-                
-                # Get category
-                category = get_category(description)
-                
-                new_row = [date, amount, description, category, "Amex Gold"]
-                writer.writerow(new_row)
-            except IndexError:
-                pass
+    def parse(rows, filename, settings):
+        account = settings["account_names"]["amex"]
+        out = []
+        for row in rows:
+            if len(row) < 3 or row[0].strip().lower() == "date":
+                continue
+            description = row[1]
+            out.append(txn(
+                row[0],
+                fmt_amount(row[2]),
+                description,
+                get_category(description, settings),
+                account,
+                "CREDIT" if row[2].strip().startswith("-") else "",
+            ))
+        return out
