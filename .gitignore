@@ -1,3 +1,8 @@
 input/
 output/
 __pycache__/
+.venv/
+
+# Personal settings saved by the app
+settings.json
+settings.tmp

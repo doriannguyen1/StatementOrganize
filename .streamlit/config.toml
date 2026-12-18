@@ -1,0 +1,11 @@
+[browser]
+# Keep everything local: don't send usage statistics to Streamlit.
+gatherUsageStats = false
+
+[server]
+# Only reachable from this computer.
+address = "localhost"
+port = 8501
+
+[theme]
+primaryColor = "#2a78d6"

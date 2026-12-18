@@ -1,46 +1,22 @@
-# Category keyword mappings for merchant classification
-# Format: "Category": [list of keywords to match]
+"""Merchant categorization based on the keyword lists in settings.
 
-CATEGORIES = {
-    "Groceries": [],
-    
-    "Transportation": [],
-    
-    "Healthcare": [],
-    
-    "Gaming/TCG": [],
-    
-    "Gifts": [],
-    
-    "Clothing": [],
-    
-    "Trip": [],
-    
-    "Anime + Kpop": [],
-    
-    "Rocks": [],
-    
-    "Fun": [],
-    
-    "Vacation": [],
-    
-    "Fitness": [],
-    
-    "Housing": [],
-    
-    "Eating Out": [],
-    
-    "Misc.": [],
-}
+Matching is a case-sensitive "contains" check, and categories are tried in
+order: the first category with a matching keyword wins.
+"""
 
-def get_category(description):
-    """Determine category based on description by checking keyword matches."""
-    for category, keywords in CATEGORIES.items():
-        if any(keyword in description for keyword in keywords):
-            return category
-    
-    # Special cases
-    if "Fronting The Check" in description:
-        return "Fronting The Check"
-    
-    return ""
+
+def match_category(description, settings):
+    """Return (category, keyword) for the first match, or ("", "")."""
+    for category in settings["categories"]:
+        for keyword in category["keywords"]:
+            if keyword and keyword in description:
+                return category["name"], keyword
+    return "", ""
+
+
+def get_category(description, settings):
+    return match_category(description, settings)[0]
+
+
+def category_names(settings):
+    return [c["name"] for c in settings["categories"]]
