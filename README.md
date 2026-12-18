@@ -42,6 +42,36 @@ Keep the black window open while you use it, and close it when you're done.
    It remembers the rule for next time.
 5. Download each cleaned file, one combined CSV, or a zip of everything.
 
+## Budget
+
+The app keeps a budget in a database file, `budget.db`, in this folder (git-ignored, so each person
+has their own). Under **Budget** at the top:
+
+- **Monthly**: spending by category against your plan (with rollover for categories that use it),
+  income against plan, how much you saved, and every account's balance at the end of the month.
+- **Annual**: income and spending by category for each month of the year.
+- **Transactions**: search, fix, add or delete transactions, and export them as CSV.
+- **Plan & setup**: planned amounts for each month, plus your categories and accounts
+  (starting balances, rollover, and whether a category counts in the monthly "Spent" total).
+
+To add statements to it, use **Add to my budget** at the bottom of the Organize page.
+Anything already in the budget is skipped, so re-adding an overlapping statement is safe.
+Card payments are skipped there because they're recorded once, as a transfer from your bank.
+Refunds and statement credits are added as negative expenses.
+
+**Back up** by copying `budget.db` somewhere safe.
+
+### Importing the Budget 2026 spreadsheet
+
+Download the sheet as Excel (File → Download → .xlsx), save it as `data/Budget 2026.xlsx`, then run
+
+```bash
+python import_budget_sheet.py
+```
+
+Add `--replace` to re-import after editing the sheet: it replaces what was imported from the sheet
+before, and leaves transactions added from the app alone.
+
 ## Settings
 
 The **Settings** page lets you:
@@ -75,7 +105,12 @@ streamlit run app.py
 
 ## Project layout
 
-- `app.py`: the app (Organize and Settings pages)
+- `app.py`: the app (Organize and Settings pages, navigation)
+- `budget_pages.py`: the Budget pages
+- `utils/budget_db.py`: the database tables and shared helpers
+- `utils/budget_reports.py`: monthly/annual summaries and account balances
+- `utils/budget_load.py`: turns cleaned statements into budget transactions
+- `utils/budget_sheet_import.py`, `import_budget_sheet.py`: importing the Budget 2026 sheet
 - `Main.py`: command-line version
 - `utils/Reader.py`: detects the bank, runs its handler, and lays out the output CSV
 - `utils/handlers/`: one parser per bank

@@ -5,13 +5,17 @@ Everything runs on this computer; no data is uploaded anywhere.
 """
 
 import datetime
+import hashlib
 import io
 import json
 import zipfile
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
+import budget_pages
+from utils import budget_db, budget_load
 from utils.Categories import category_names, match_category
 from utils.Reader import (FORMATS, LEGACY_FORMATS, decode_csv, detect_format, output_rows,
                           parse, rows_to_csv)
@@ -92,6 +96,7 @@ def organize_page():
 
     if processed:
         render_summary(processed, settings)
+        render_budget(processed, settings)
 
 
 def render_file(upload, settings):
@@ -192,9 +197,12 @@ def render_summary(processed, settings):
 
         st.subheader("Spending by category")
         chart_col, table_col = st.columns([3, 2])
-        chart_col.bar_chart(by_cat, x="Category", y="Amount", horizontal=True, color="#2a78d6",
-                            x_label="", y_label="Amount ($)", sort="-Amount",
-                            height=max(220, 34 * len(by_cat)))
+        chart = alt.Chart(by_cat).mark_bar(color="#2a78d6", cornerRadiusEnd=4).encode(
+            x=alt.X("Amount:Q", title="Amount ($)", scale=alt.Scale(zero=True)),
+            y=alt.Y("Category:N", title=None, sort="-x"),
+            tooltip=["Category", alt.Tooltip("Amount:Q", format="$,.2f")],
+        ).properties(height=max(220, 34 * len(by_cat)))
+        chart_col.altair_chart(chart, use_container_width=True)
         table_col.dataframe(by_cat, hide_index=True, use_container_width=True,
                             column_config={"Amount": st.column_config.NumberColumn(format="dollar")})
 
@@ -260,6 +268,204 @@ def render_teach(combined, settings):
                 existing["keywords"].append(keyword.strip())
             commit_settings(new, f"Saved: “{keyword.strip()}” → {target}")
             st.rerun()
+
+
+# ---------------------------------------------------------- add to budget --
+
+BUDGET_COLUMNS = {
+    "import_as": "Add as", "date": "Date", "amount": "Amount", "description": "Description",
+    "category": "Category", "account": "Account", "to_account": "To account",
+    "reason": "Note", "file": "File",
+}
+
+
+def budget_proposals(processed, settings):
+    """Proposed budget rows for every processed file, plus the names of files left out."""
+    proposals, left_out = [], []
+    for name, fmt, _, txns in processed:
+        if fmt in budget_load.UNSUPPORTED_FORMATS:
+            left_out.append(name)
+            continue
+        proposals += budget_load.to_budget_rows(fmt, txns, settings, file=name)
+    budget_load.match_card_payments(proposals)
+    df = pd.DataFrame(proposals, columns=budget_load.PROPOSAL_COLS)
+    df = df.sort_values(["file", "date"], kind="stable").reset_index(drop=True)
+    df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.date
+    return df, left_out
+
+
+def budget_names(conn):
+    """Existing (expense categories, income categories, accounts) in the budget."""
+    if conn is None:
+        return [], [], []
+    return ([c["name"] for c in budget_db.list_categories(conn, "expense")],
+            [c["name"] for c in budget_db.list_categories(conn, "income")],
+            [a["name"] for a in budget_db.list_accounts(conn)])
+
+
+def budget_options(names, df):
+    """Category and account choices: what's in the budget plus whatever these files use."""
+    expense_cats, income_cats, accounts = names
+
+    def merged(known, *columns):
+        extra = {v for col in columns for v in df[col].fillna("") if v} - set(known)
+        return [""] + list(dict.fromkeys(known)) + sorted(extra)
+
+    return merged(expense_cats + income_cats, "category"), merged(accounts, "account", "to_account")
+
+
+def new_names(names, rows):
+    """Accounts and categories that saving these rows would create."""
+    expense_cats, income_cats, accounts = (
+        {budget_db.clean_name(n).upper() for n in group} for group in names)
+    new_accounts, new_cats = set(), set()
+    for r in rows:
+        for n in (r["account"], r["to_account"]):
+            if n and budget_db.clean_name(n).upper() not in accounts:
+                new_accounts.add(budget_db.clean_name(n))
+        known = income_cats if r["kind"] == "income" else expense_cats
+        if r["category"] and budget_db.clean_name(r["category"]).upper() not in known:
+            new_cats.add(f"{budget_db.clean_name(r['category'])} ({r['kind']})")
+    return sorted(new_accounts), sorted(new_cats)
+
+
+def budget_plan(conn, edited):
+    """Per file: (rows ready to save, already-in-budget flags), plus rows needing attention."""
+    edited = edited.copy()
+    edited["date"] = edited["date"].map(lambda d: d.isoformat() if pd.notna(d) and d else "")
+    plan, incomplete = {}, []
+    for name, group in edited.groupby("file", sort=False):
+        ready = []
+        for p in group.to_dict("records"):
+            problem = budget_load.row_problems(p)
+            if problem:
+                incomplete.append(f"{p['description'] or 'A row'} ({p['date']}, {name}): {problem}")
+            elif p["import_as"] != "Skip":
+                ready.append(p)
+        rows = budget_load.proposals_to_db_rows(ready)
+        exists = budget_load.existing_keys(conn, rows) if conn is not None else [False] * len(rows)
+        plan[name] = (rows, exists)
+    skipped = int((edited["import_as"].fillna("Skip") == "Skip").sum())
+    return plan, incomplete, skipped
+
+
+def plural(n, word, many=None):
+    return f"{n} {word if n == 1 else (many or word + 's')}"
+
+
+def render_budget(processed, settings):
+    st.divider()
+    st.header("Add to my budget")
+    st.caption("Send these transactions straight into your budget instead of copying them into "
+               "a spreadsheet. Check the table, fix anything that looks off, then click "
+               "**Add to budget**. Anything already in your budget is skipped automatically.")
+
+    df, left_out = budget_proposals(processed, settings)
+    if left_out:
+        st.caption(f"Not included (older file format, can't be added automatically): {', '.join(left_out)}")
+    if df.empty:
+        st.info("There's nothing from these files to add to the budget.")
+        return
+
+    path = budget_load.db_path()
+    conn = budget_db.connect(path) if path.exists() else None
+    try:
+        render_budget_table(conn, path, df)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def render_budget_table(conn, path, df):
+    result = st.session_state.pop("budget_result", None)
+    if result:
+        st.success(result)
+
+    names = budget_names(conn)
+    categories, accounts = budget_options(names, df)
+    digest = hashlib.sha1(df.to_json().encode("utf-8")).hexdigest()[:12]
+    edited = st.data_editor(
+        df, key=f"budget_editor_{digest}", hide_index=True, use_container_width=True,
+        num_rows="fixed", disabled=["reason", "file"],
+        column_order=list(BUDGET_COLUMNS),
+        column_config={
+            "import_as": st.column_config.SelectboxColumn(
+                BUDGET_COLUMNS["import_as"], options=budget_load.IMPORT_KINDS, required=True,
+                help="Expense, Income, Transfer between your accounts, or Skip (don't add)"),
+            "date": st.column_config.DateColumn(BUDGET_COLUMNS["date"], format="YYYY-MM-DD"),
+            "amount": st.column_config.NumberColumn(
+                BUDGET_COLUMNS["amount"], format="dollar",
+                help="For expenses, a negative amount is a refund or credit"),
+            "description": st.column_config.TextColumn(BUDGET_COLUMNS["description"], width="medium"),
+            "category": st.column_config.SelectboxColumn(BUDGET_COLUMNS["category"], options=categories,
+                                                         help="Not used for transfers"),
+            "account": st.column_config.SelectboxColumn(
+                BUDGET_COLUMNS["account"], options=accounts,
+                help="Card or account it was paid from / deposited into. For transfers: where the money came from"),
+            "to_account": st.column_config.SelectboxColumn(
+                BUDGET_COLUMNS["to_account"], options=accounts,
+                help="Transfers only: where the money went (e.g. the card you paid off)"),
+            "reason": st.column_config.TextColumn(BUDGET_COLUMNS["reason"], width="medium"),
+            "file": st.column_config.TextColumn(BUDGET_COLUMNS["file"]),
+        },
+    )
+
+    plan, incomplete, skipped = budget_plan(conn, edited)
+    new_rows = [r for rows, exists in plan.values() for r, e in zip(rows, exists) if not e]
+    already = sum(sum(exists) for _, exists in plan.values())
+    kinds = pd.Series([r["kind"] for r in new_rows], dtype=object).value_counts()
+
+    if not new_rows and already:
+        st.markdown(f"Everything here is already in your budget ({already} transactions); "
+                    f"{skipped} skipped.")
+    else:
+        st.markdown(
+            f"**{plural(int(kinds.get('expense', 0)), 'expense')}, {int(kinds.get('income', 0))} income, "
+            f"{plural(int(kinds.get('transfer', 0)), 'transfer')}** will be added; "
+            f"{skipped} skipped."
+            + (f" **{already}** {'is' if already == 1 else 'are'} already in your budget and won't be added again."
+               if already else "")
+        )
+
+    new_accounts, new_cats = new_names(names, new_rows)
+    if conn is None:
+        st.caption("Your budget is empty, so this will start it.")
+    else:
+        if new_accounts:
+            st.caption(f"New accounts will be created: {', '.join(new_accounts)}. "
+                       "If one is a typo, pick the right account in the table instead.")
+        if new_cats:
+            st.caption(f"New categories will be created: {', '.join(new_cats)}.")
+
+    if incomplete:
+        st.warning(
+            f"**{plural(len(incomplete), 'row needs', 'rows need')} a fix before it can be added.** "
+            "Pick the missing account in the table, or set **Add as** to *Skip*. "
+            "Until then they're left out:\n\n" + "\n".join(f"- {line}" for line in incomplete[:15])
+            + (f"\n- …and {len(incomplete) - 15} more" if len(incomplete) > 15 else "")
+        )
+
+    if st.button("➕ Add to budget", type="primary", disabled=not any(rows for rows, _ in plan.values()),
+                 key="budget_add"):
+        write = conn if conn is not None else budget_db.connect(path)
+        added = dupes = 0
+        try:
+            for name, (rows, _) in plan.items():
+                if rows:
+                    a, d = budget_db.insert_transactions(write, rows, source=f"csv:{name}")
+                    added += a
+                    dupes += d
+        except Exception as exc:
+            st.error(f"Couldn't save to your budget: {exc}")
+            return
+        finally:
+            if write is not conn:
+                write.close()
+        message = f"Added {plural(added, 'transaction')}, skipped {dupes} already in your budget."
+        if added:
+            message += " Open the **Budget** pages at the top to see them."
+        st.session_state.budget_result = message
+        st.rerun()
 
 
 # ---------------------------------------------------------------- settings --
@@ -482,8 +688,16 @@ def backup_tab(settings):
 
 # --------------------------------------------------------------------- nav --
 
-pages = st.navigation([
-    st.Page(organize_page, title="Organize", icon="📥", default=True),
-    st.Page(settings_page, title="Settings", icon="⚙️", url_path="settings"),
-], position="top")
+pages = st.navigation({
+    "Statements": [
+        st.Page(organize_page, title="Organize", icon="📥", default=True),
+        st.Page(settings_page, title="Settings", icon="⚙️", url_path="settings"),
+    ],
+    "Budget": [
+        st.Page(budget_pages.monthly_page, title="Monthly", icon="📊", url_path="monthly"),
+        st.Page(budget_pages.annual_page, title="Annual", icon="📅", url_path="annual"),
+        st.Page(budget_pages.transactions_page, title="Transactions", icon="🧾", url_path="transactions"),
+        st.Page(budget_pages.plan_page, title="Plan & setup", icon="🎯", url_path="plan"),
+    ],
+}, position="top")
 pages.run()
