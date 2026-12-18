@@ -20,8 +20,12 @@ The app recognizes the bank from the file's columns. If it guesses wrong, pick t
 
 ### 1. Install Python (once)
 
-Download it from <https://www.python.org/downloads/>.
-On Windows, tick **"Add python.exe to PATH"** during install.
+Download the latest version from <https://www.python.org/downloads/> (3.12 or newer; newer
+versions start the app faster). On Windows, tick **"Add python.exe to PATH"** during install.
+The Start scripts use the newest Python installed.
+
+Already set up on an older Python? Install the new one, delete the `.venv` folder, and start the
+app again: it rebuilds itself on the newest version.
 
 ### 2. Start the app
 
