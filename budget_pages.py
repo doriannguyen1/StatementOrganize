@@ -237,7 +237,7 @@ def _annual(conn):
         "Spending": list(summary.iloc[1][br.MONTH_LABELS]),
     })
     st.subheader("Income and spending by month")
-    st.bar_chart(chart, x="Month", y=["Income", "Spending"], color=["#2a78d6", "#e8833a"],
+    st.bar_chart(chart, x="Month", y=["Income", "Spending"], color=["#0f7c86", "#e0792f"],
                  stack=False, sort=False, x_label="", y_label="Amount ($)", height=320)
 
     st.subheader("Income by category")
