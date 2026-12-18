@@ -8,4 +8,14 @@ address = "localhost"
 port = 8501
 
 [theme]
+# Soft slate palette: a tinted page instead of pure white, slightly darker
+# inputs and cards, and visible borders so panels don't blend together.
+base = "light"
 primaryColor = "#2a78d6"
+backgroundColor = "#eef1f5"
+secondaryBackgroundColor = "#e1e7ef"
+textColor = "#1f2937"
+borderColor = "#c8d0dc"
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#dde4ee"
+dataframeBorderColor = "#d3dae4"
