@@ -29,13 +29,14 @@ On Windows, tick **"Add python.exe to PATH"** during install.
 - **Mac:** double-click `Start StatementOrganize (Mac).command`
   (the first time, right-click it → **Open** to get past the security warning)
 
-The first start takes a minute while it installs what it needs. The app then opens in your browser.
+The first start takes a minute while it installs what it needs. The app then opens in your browser
+on the **Monthly** budget page.
 Keep the black window open while you use it, and close it when you're done.
 
 ### 3. Use it
 
 1. On your bank's or card's website, download your transactions as **CSV**.
-2. Drag the files onto the **Organize** page.
+2. Open **Statements → Organize** at the top and drag the files in.
 3. Check the categories. Click a cell to change one. Rows marked **CREDIT** are payments or refunds
    and aren't counted as spending.
 4. For merchants with no category, open **Teach it new categories**, pick a merchant and a category.
@@ -55,7 +56,10 @@ has their own). Under **Budget** at the top:
   (starting balances, rollover, and whether a category counts in the monthly "Spent" total).
 
 To add statements to it, use **Add to my budget** at the bottom of the Organize page.
-Anything already in the budget is skipped, so re-adding an overlapping statement is safe.
+Anything already in the budget is skipped, so re-adding an overlapping statement is safe. Rows that
+*nearly* match something already there (same account and amount within 3 days, e.g. the bank changed
+the description) are set to Skip with a note saying which transaction they look like; change them back
+if they're really different.
 Card payments are skipped there because they're recorded once, as a transfer from your bank.
 Refunds and statement credits are added as negative expenses.
 
