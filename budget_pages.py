@@ -1,0 +1,606 @@
+"""Budget pages for the StatementOrganize app (Monthly, Annual, Transactions, Plan & setup).
+
+The money math lives in utils/budget_reports.py; this file is only the screens.
+Wire them into app.py's st.navigation with st.Page(monthly_page, ...), etc.
+"""
+
+import datetime
+import os
+
+import pandas as pd
+import streamlit as st
+
+from utils import budget_db as bdb
+from utils import budget_reports as br
+
+BUDGET_DB_PATH = os.environ.get("BUDGET_DB", str(bdb.DB_PATH))
+
+MONEY = st.column_config.NumberColumn(format="dollar")
+KIND_LABELS = {"expense": "Spending", "income": "Income", "transfer": "Transfer"}
+CSV_MIME = "text/csv"
+
+
+# ----------------------------------------------------------------- helpers --
+
+def _connect():
+    return bdb.connect(BUDGET_DB_PATH)
+
+
+def _flash(message):
+    st.session_state.budget_flash = message
+
+
+def _show_flash():
+    message = st.session_state.pop("budget_flash", None)
+    if message:
+        st.toast(message, icon="✅")
+
+
+def _money(cents):
+    value = (cents or 0) / 100.0
+    return f"-${abs(value):,.2f}" if value < 0 else f"${value:,.2f}"
+
+
+def _md_money(cents):
+    """_money for text Streamlit reads as Markdown (two $ signs would start math)."""
+    return _money(cents).replace("$", "\\$")
+
+
+def _month_label(month):
+    return datetime.date(int(month[:4]), int(month[5:7]), 1).strftime("%B %Y")
+
+
+def _bump(key):
+    """Change an editor's key so it reloads fresh from the database after a save."""
+    st.session_state[key] = st.session_state.get(key, 0) + 1
+
+
+def _empty_state(conn):
+    if not br.is_empty(conn):
+        return False
+    st.info(
+        "**Your budget is empty.**\n\n"
+        "Add transactions from the **Organize** page, or set up categories and accounts on "
+        "the **Plan & setup** page.\n\n"
+        "Moving over from the Google Sheet? Run `python import_budget_sheet.py` once "
+        "to bring everything in."
+    )
+    return True
+
+
+def _with_db(render, allow_empty=False):
+    conn = _connect()
+    try:
+        _show_flash()
+        if not allow_empty and _empty_state(conn):
+            return
+        render(conn)
+    finally:
+        conn.close()
+
+
+def _total_row(df, label_col, label="Total", sum_cols=()):
+    total = {label_col: label}
+    for c in sum_cols:
+        total[c] = df[c].sum(min_count=1) if len(df) else 0
+    return pd.concat([df, pd.DataFrame([total])], ignore_index=True)
+
+
+# ----------------------------------------------------------------- monthly --
+
+def monthly_page():
+    _with_db(_monthly)
+
+
+def _monthly(conn):
+    st.title("Monthly summary")
+    months = br.transaction_months(conn)
+    plan_months = [r[0] for r in conn.execute("SELECT DISTINCT month FROM budget_plan")]
+    options = sorted(set(months) | set(plan_months), reverse=True)
+    if not options:
+        st.info("No transactions or plans yet.")
+        return
+    default = options.index(months[0]) if months else 0
+    month = st.selectbox("Month", options, index=default, format_func=_month_label)
+
+    s = br.monthly_summary(conn, month)
+    t = s["totals"]
+
+    c1, c2, c3 = st.columns(3)
+    # Compare like with like: the headline only counts some categories, so does its plan.
+    left = t["planned_counted_cents"] - t["actual_expenses_cents"]
+    delta = (f"{'+' if left >= 0 else '-'}{_md_money(abs(left))} {'under' if left >= 0 else 'over'} plan"
+             if t["planned_counted_cents"] else None)
+    c1.metric("Spent this month", _money(t["actual_expenses_cents"]), delta=delta,
+              delta_color="normal", border=True,
+              help=f"Planned for these categories: {_md_money(t['planned_counted_cents'])}")
+    extra = t["actual_income_cents"] - t["planned_income_cents"]
+    c2.metric("Income", _money(t["actual_income_cents"]),
+              delta=f"{'+' if extra >= 0 else '-'}{_md_money(abs(extra))} vs plan",
+              delta_color="normal", border=True,
+              help=f"Planned income: {_md_money(t['planned_income_cents'])}")
+    saved = t["saved_cents"]
+    c3.metric("Saved this month" if saved >= 0 else "Spent from savings this month",
+              _money(abs(saved)), border=True, help="Income minus spent this month")
+    notes = [f"Planned spending {_md_money(t['planned_expenses_cents'])} · "
+             f"planned income {_md_money(t['planned_income_cents'])}."]
+    if t["excluded_categories"]:
+        notes.append(f"“Spent this month” leaves out {', '.join(t['excluded_categories'])} "
+                     f"(all spending including those: {_md_money(t['spent_all_cents'])}).")
+    st.caption(" ".join(notes))
+
+    # Expenses
+    st.subheader("Spending by category")
+    e = s["expenses"].copy()
+    available = e["budgeted_cents"] + e["rollover_cents"].fillna(0)
+    e["Used"] = [min(max(sp / av, 0), 1) if av > 0 else (1.0 if sp > 0 else 0.0)
+                 for sp, av in zip(e["spent_cents"], available)]
+    e["Status"] = [_status(cid, r, u, sp) for cid, r, u, sp in
+                   zip(e["category_id"], e["remaining_cents"], e["Used"], e["spent_cents"])]
+    e["Counted"] = e["in_monthly_total"]
+    view = pd.DataFrame({
+        "Category": e["Category"],
+        "Budgeted": e["budgeted_cents"] / 100.0,
+        "Spent": e["spent_cents"] / 100.0,
+        "Rollover": [_money(c) if not pd.isna(c) else "" for c in e["rollover_cents"]],
+        "Remaining": e["remaining_cents"] / 100.0,
+        "Used": e["Used"], "Status": e["Status"], "Counted": e["Counted"],
+    })
+    view = _total_row(view, "Category", sum_cols=["Budgeted", "Spent", "Remaining"])
+    view.loc[view.index[-1], ["Rollover", "Status"]] = [_money(int(e["rollover_cents"].fillna(0).sum())), ""]
+    st.dataframe(
+        view, hide_index=True,
+        column_config={
+            "Budgeted": MONEY, "Spent": MONEY, "Remaining": MONEY,
+            "Rollover": st.column_config.TextColumn(
+                "Rollover", help="Unspent budget carried over from earlier months this year "
+                                 "(only for categories that roll over)"),
+            "Used": st.column_config.ProgressColumn("Used", format="percent", min_value=0, max_value=1,
+                                                    help="Spent ÷ (budgeted + rollover)"),
+            "Counted": st.column_config.CheckboxColumn(
+                "In “Spent”", help="Counted in the “Spent this month” total"),
+        },
+    )
+
+    # Income
+    st.subheader("Income")
+    inc = s["income"]
+    iview = pd.DataFrame({"Category": inc["Category"], "Planned": inc["planned_cents"] / 100.0,
+                          "Actual": inc["actual_cents"] / 100.0, "Difference": inc["diff_cents"] / 100.0})
+    iview = _total_row(iview, "Category", sum_cols=["Planned", "Actual", "Difference"])
+    st.dataframe(iview, hide_index=True,
+                 column_config={"Planned": MONEY, "Actual": MONEY, "Difference": MONEY})
+
+    # Accounts
+    st.subheader("Accounts")
+    acc = s["accounts"]
+    aview = pd.DataFrame({
+        "Account": acc["Account"], "Type": acc["kind"].str.title(),
+        "Spent": acc["spent_cents"] / 100.0,
+        "Balance": acc["balance_cents"] / 100.0,
+        "Last transaction": pd.to_datetime(acc["last_date"]).dt.date,
+    })
+    aview = _total_row(aview, "Account", sum_cols=["Spent", "Balance"])
+    aview.loc[aview.index[-1], "Type"] = ""
+    st.dataframe(aview, hide_index=True, column_config={
+        "Spent": st.column_config.NumberColumn("Spent this month", format="dollar"),
+        "Balance": st.column_config.NumberColumn("Balance at month end", format="dollar",
+                                                 help="Includes everything up to the last day of the month"),
+        "Last transaction": st.column_config.DateColumn("Last transaction", format="MMM D, YYYY"),
+    })
+
+
+def _status(category_id, remaining, used, spent):
+    if category_id is None or pd.isna(category_id):
+        return "⚪ Needs a category"
+    if remaining < 0:
+        return "🔴 Over"
+    if spent > 0 and remaining == 0:
+        return "🟡 All used"
+    if spent > 0 and used >= 0.9:
+        return "🟡 Almost"
+    return "🟢 OK"
+
+
+# ------------------------------------------------------------------ annual --
+
+def annual_page():
+    _with_db(_annual)
+
+
+def _annual(conn):
+    st.title("Annual summary")
+    years = br.budget_years(conn)
+    if not years:
+        st.info("No transactions or plans yet.")
+        return
+    year = st.selectbox("Year", years)
+    a = br.annual_summary(conn, year)
+    money_cols = {c: MONEY for c in br.MONTH_LABELS + ["Total", "Average"]}
+    money_cols["Average"] = st.column_config.NumberColumn("Monthly average", format="dollar")
+
+    summary = br.grid_dollars(a["summary"]).rename(columns={"Row": ""})
+    t = a["summary"].set_index("Row")["Total"]
+    c1, c2, c3 = st.columns(3)
+    c1.metric(f"Income in {year}", _money(t["Income"]), border=True)
+    c2.metric(f"Spending in {year}", _money(t["Expenses"]), border=True)
+    c3.metric("Saved" if t["Net savings"] >= 0 else "Spent from savings",
+              _money(abs(t["Net savings"])), border=True)
+    st.dataframe(summary, hide_index=True, column_config=money_cols)
+    st.caption("Spending here includes every category (also ones left out of the monthly “Spent” total).")
+
+    chart = pd.DataFrame({
+        "Month": br.MONTH_LABELS,
+        "Income": list(summary.iloc[0][br.MONTH_LABELS]),
+        "Spending": list(summary.iloc[1][br.MONTH_LABELS]),
+    })
+    st.subheader("Income and spending by month")
+    st.bar_chart(chart, x="Month", y=["Income", "Spending"], color=["#2a78d6", "#e8833a"],
+                 stack=False, sort=False, x_label="", y_label="Amount ($)", height=320)
+
+    st.subheader("Income by category")
+    st.dataframe(_with_grid_total(br.grid_dollars(a["income"])), hide_index=True,
+                 column_config=money_cols)
+    st.subheader("Spending by category")
+    st.dataframe(_with_grid_total(br.grid_dollars(a["expenses"])), hide_index=True,
+                 column_config=money_cols)
+
+
+def _with_grid_total(df):
+    return _total_row(df, "Category", sum_cols=br.MONTH_LABELS + ["Total", "Average"])
+
+
+# ------------------------------------------------------------ transactions --
+
+def transactions_page():
+    _with_db(_transactions)
+
+
+def _cat_label(cat):
+    return cat["name"] + (" (income)" if cat["kind"] == "income" else "")
+
+
+def _transactions(conn):
+    st.title("Transactions")
+    categories = bdb.list_categories(conn, include_archived=True)
+    accounts = bdb.list_accounts(conn, include_archived=True)
+    cat_by_id = {c["id"]: c for c in categories}
+    acct_names = [a["name"] for a in accounts]
+
+    # --- filters
+    bounds = conn.execute("SELECT MIN(date), MAX(date) FROM transactions").fetchone()
+    today = datetime.date.today()
+    latest = datetime.date.fromisoformat(bounds[1]) if bounds[1] else today
+    earliest = datetime.date.fromisoformat(bounds[0]) if bounds[0] else today
+    with st.container(border=True):
+        f1, f2, f3 = st.columns([2, 2, 3])
+        dates = f1.date_input("Dates", value=(latest.replace(day=1), latest), format="MM/DD/YYYY",
+                              min_value=min(earliest, today.replace(year=today.year - 20)))
+        kinds = f2.multiselect("Type", list(KIND_LABELS), format_func=KIND_LABELS.get,
+                               placeholder="All types")
+        text = f3.text_input("Search description or notes", placeholder="e.g. Costco")
+        f4, f5 = st.columns(2)
+        cat_choice = f4.multiselect("Category", [None] + [c["id"] for c in categories],
+                                    format_func=lambda i: br.UNCATEGORIZED if i is None else _cat_label(cat_by_id[i]),
+                                    placeholder="All categories")
+        acct_choice = f5.multiselect("Account", [a["id"] for a in accounts],
+                                     format_func=lambda i: next(a["name"] for a in accounts if a["id"] == i),
+                                     placeholder="All accounts")
+    start = dates[0].isoformat() if len(dates) > 0 else None
+    end = dates[1].isoformat() if len(dates) > 1 else start
+    df = br.query_transactions(
+        conn, start=start, end=end, kinds=kinds or None,
+        category_ids=[i for i in cat_choice if i is not None] if cat_choice else None,
+        include_uncategorized=None in cat_choice, account_ids=acct_choice or None, text=text)
+
+    # --- count and totals
+    parts = [f"**{len(df)}** transactions"]
+    for kind in ("expense", "income", "transfer"):
+        sub = df[df["kind"] == kind]
+        if len(sub):
+            parts.append(f"{KIND_LABELS[kind].lower()} {_md_money(int(sub['amount_cents'].sum()))}")
+    st.markdown(" · ".join(parts))
+
+    # --- editable table
+    view = pd.DataFrame({
+        "id": df["id"],
+        "Date": pd.to_datetime(df["date"]).dt.date,
+        "Type": df["kind"].map(KIND_LABELS),
+        "Amount": df["amount_cents"] / 100.0,
+        "Description": df["description"],
+        "Category": df["category"].fillna(""),
+        "Account": df["account"].fillna(""),
+        "To account": df["to_account"].fillna(""),
+        "Notes": df["notes"].fillna(""),
+    })
+    cat_names = sorted({c["name"] for c in categories}, key=str.lower)
+    version = st.session_state.get("txn_v", 0)
+    key = f"txn_editor_{version}_{int(pd.util.hash_pandas_object(view, index=False).sum())}"
+    edited = st.data_editor(
+        view, key=key, hide_index=True, num_rows="delete", disabled=["Type"],
+        column_config={
+            "id": None,
+            "Date": st.column_config.DateColumn("Date", format="MM/DD/YYYY", required=True),
+            "Amount": st.column_config.NumberColumn(
+                "Amount", format="dollar", required=True,
+                help="Spending: positive = spent, negative = refund"),
+            "Description": st.column_config.TextColumn("Description", width="medium"),
+            "Category": st.column_config.SelectboxColumn("Category", options=[""] + cat_names),
+            "Account": st.column_config.SelectboxColumn(
+                "Account", options=[""] + acct_names, help="Paid from / deposited to / transfer from"),
+            "To account": st.column_config.SelectboxColumn(
+                "To account", options=[""] + acct_names, help="Transfers only"),
+            "Notes": st.column_config.TextColumn("Notes"),
+        },
+    )
+    st.caption("Click a cell to change it. To delete, tick the boxes on the left and press the 🗑️ icon. "
+               "Nothing is saved until you press **Save changes**.")
+
+    updates, deleted = _transaction_diff(df, view, edited)
+    b1, b2 = st.columns([1, 3])
+    label = "Save changes" + (f" ({len(updates)} edited, {len(deleted)} deleted)"
+                              if updates or deleted else "")
+    if b1.button(label, type="primary", disabled=not (updates or deleted)):
+        try:
+            n_upd, n_del = br.save_transaction_changes(conn, updates, deleted)
+        except ValueError as exc:
+            st.error(f"Nothing was saved. {exc}")
+        else:
+            _flash(f"Saved: {n_upd} edited, {n_del} deleted.")
+            _bump("txn_v")
+            st.rerun()
+
+    export = pd.DataFrame({
+        "Date": df["date"], "Type": df["kind"].map(KIND_LABELS), "Amount": df["amount_cents"] / 100.0,
+        "Description": df["description"], "Category": df["category"].fillna(""),
+        "Account": df["account"].fillna(""), "To account": df["to_account"].fillna(""),
+        "Notes": df["notes"].fillna(""),
+    })
+    b2.download_button("⬇️ Download these as CSV", export.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"transactions_{start or 'all'}_to_{end or 'all'}.csv",
+                       mime=CSV_MIME, disabled=df.empty)
+
+    _add_transaction_form(conn, categories, accounts)
+
+
+def _transaction_diff(df, view, edited):
+    """Compare the editor with what was loaded -> (update dicts, deleted ids)."""
+    kept = set(edited["id"].dropna().astype(int))
+    deleted = [int(i) for i in view["id"] if int(i) not in kept]
+    original = view.set_index("id")
+    kinds = df.set_index("id")["kind"]
+    fields = ["Date", "Amount", "Description", "Category", "Account", "To account", "Notes"]
+    updates = []
+    for row in edited.to_dict("records"):
+        if pd.isna(row["id"]):
+            continue
+        tid = int(row["id"])
+        before = original.loc[tid]
+        changed = any(_differs(row[f], before[f]) for f in fields)
+        if not changed:
+            continue
+        updates.append({
+            "id": tid, "kind": kinds.loc[tid],
+            "date": row["Date"] if row["Date"] is not None and not pd.isna(row["Date"]) else "",
+            "amount": row["Amount"], "description": row["Description"] or "",
+            "category": row["Category"] or "", "account": row["Account"] or "",
+            "to_account": row["To account"] or "", "notes": row["Notes"] or "",
+        })
+    return updates, deleted
+
+
+def _differs(a, b):
+    a_na = a is None or (not isinstance(a, str) and pd.isna(a))
+    b_na = b is None or (not isinstance(b, str) and pd.isna(b))
+    if a_na or b_na:
+        return a_na != b_na and not ((a_na and b == "") or (b_na and a == ""))
+    if isinstance(a, float) or isinstance(b, float):
+        return round(float(a) * 100) != round(float(b) * 100)
+    return a != b
+
+
+def _add_transaction_form(conn, categories, accounts):
+    with st.expander("➕ Add a transaction"):
+        kind = st.radio("Type", list(KIND_LABELS), format_func=KIND_LABELS.get, horizontal=True,
+                        key="add_kind")
+        active_accounts = [a["name"] for a in accounts if not a["archived"]]
+        cats = [c["name"] for c in categories if c["kind"] == kind and not c["archived"]]
+        with st.form("add_txn", clear_on_submit=True):
+            c1, c2 = st.columns(2)
+            date = c1.date_input("Date", value=datetime.date.today(), format="MM/DD/YYYY")
+            amount = c2.number_input("Amount ($)", step=1.0, format="%.2f",
+                                     help="For spending, a negative amount is a refund.")
+            description = st.text_input("Description")
+            c3, c4 = st.columns(2)
+            if kind == "transfer":
+                category = ""
+                account = c3.selectbox("From account", active_accounts, index=None,
+                                       placeholder="Choose an account")
+                to_account = c4.selectbox("To account", active_accounts, index=None,
+                                          placeholder="Choose an account")
+            else:
+                category = c3.selectbox("Category", cats, index=None, placeholder="Choose a category")
+                account = c4.selectbox("Paid from" if kind == "expense" else "Deposited to",
+                                       active_accounts, index=None, placeholder="Choose an account")
+                to_account = ""
+            notes = st.text_input("Notes (optional)")
+            if st.form_submit_button("Add transaction", type="primary"):
+                if not amount:
+                    st.error("Enter an amount.")
+                    return
+                try:
+                    br.add_transaction(conn, {
+                        "kind": kind, "date": date, "amount": amount, "description": description,
+                        "category": category or "", "account": account or "",
+                        "to_account": to_account or "", "notes": notes,
+                    })
+                except ValueError as exc:
+                    st.error(str(exc))
+                    return
+                _flash(f"Added {KIND_LABELS[kind].lower()} of {_md_money(round(amount * 100))}.")
+                _bump("txn_v")
+                st.rerun()
+
+
+# -------------------------------------------------------------------- plan --
+
+def plan_page():
+    _with_db(_plan, allow_empty=True)
+
+
+def _plan(conn):
+    st.title("Plan & setup")
+    tabs = st.tabs(["Monthly plan", "Categories", "Accounts"])
+    with tabs[0]:
+        _plan_tab(conn)
+    with tabs[1]:
+        _categories_tab(conn)
+    with tabs[2]:
+        _accounts_tab(conn)
+
+
+def _plan_tab(conn):
+    this_year = datetime.date.today().year
+    years = sorted(set(br.budget_years(conn)) | {this_year, this_year + 1}, reverse=True)
+    year = st.selectbox("Year", years, index=years.index(this_year), key="plan_year")
+    grid = br.plan_grid(conn, year)
+    if grid.empty:
+        st.info("Add some categories on the **Categories** tab first.")
+        return
+    st.caption("How much you plan to spend (and expect to earn) in each category, each month.")
+
+    version = st.session_state.get("plan_v", 0)
+    edited = {}
+    config = {"category_id": None, "kind": None,
+              "Category": st.column_config.TextColumn("Category", disabled=True)}
+    config.update({m: st.column_config.NumberColumn(m, format="dollar", min_value=0)
+                   for m in br.MONTH_LABELS})
+    for kind, title in (("expense", "Spending"), ("income", "Income")):
+        part = grid[grid["kind"] == kind]
+        if part.empty:
+            continue
+        st.subheader(title)
+        shown = part.copy()
+        for m in br.MONTH_LABELS:
+            shown[m] = shown[m] / 100.0
+        edited[kind] = st.data_editor(shown, key=f"plan_{kind}_{year}_{version}", hide_index=True,
+                                      column_config=config)
+        totals = edited[kind][br.MONTH_LABELS].fillna(0).sum()
+        st.caption(f"Total for the year: {_md_money(round(totals.sum() * 100))} · "
+                   f"January: {_md_money(round(totals['Jan'] * 100))}")
+
+    combined = pd.concat(edited.values(), ignore_index=True)
+    cents = combined[["category_id"]].copy()
+    for m in br.MONTH_LABELS:
+        cents[m] = (combined[m].fillna(0) * 100).round().astype("int64")
+
+    c1, c2 = st.columns(2)
+    if c1.button("Save plan", type="primary", key="plan_save", width="stretch"):
+        changed = br.save_plan_grid(conn, year, cents)
+        _flash(f"Plan for {year} saved ({changed} amounts changed).")
+        _bump("plan_v")
+        st.rerun()
+    if c2.button("Copy January to every month and save", key="plan_fill", width="stretch",
+                 help="Sets February–December to the January amount in every row"):
+        for m in br.MONTH_LABELS[1:]:
+            cents[m] = cents["Jan"]
+        changed = br.save_plan_grid(conn, year, cents)
+        _flash(f"Copied January across {year} ({changed} amounts changed).")
+        _bump("plan_v")
+        st.rerun()
+
+
+def _categories_tab(conn):
+    st.caption("Rename a category by editing its name: its history comes along. Add one in the "
+               "empty row at the bottom. Instead of deleting, tick **Hidden**.")
+    cats = bdb.list_categories(conn, include_archived=True)
+    df = pd.DataFrame(cats, columns=["id", "name", "kind", "sort_order", "use_rollover",
+                                     "initial_rollover_cents", "in_monthly_total", "archived"])
+    df = df.sort_values(["kind", "sort_order", "name"], key=lambda s: s.map({"expense": 0, "income": 1})
+                        if s.name == "kind" else s)
+    view = pd.DataFrame({
+        "id": df["id"], "Name": df["name"], "Type": df["kind"], "Order": df["sort_order"],
+        "Rolls over": df["use_rollover"].astype(bool),
+        "Starting rollover": df["initial_rollover_cents"] / 100.0,
+        "Count in monthly total": df["in_monthly_total"].astype(bool),
+        "Hidden": df["archived"].astype(bool),
+    })
+    version = st.session_state.get("cat_v", 0)
+    edited = st.data_editor(
+        view, key=f"budget_cats_{version}", hide_index=True, num_rows="add",
+        column_config={
+            "id": None,
+            "Name": st.column_config.TextColumn("Name", required=True),
+            "Type": st.column_config.SelectboxColumn(
+                "Type", options=["expense", "income"], required=True, default="expense",
+                help="expense = spending, income = money coming in"),
+            "Order": st.column_config.NumberColumn("Order", step=1, help="Lower numbers are listed first"),
+            "Rolls over": st.column_config.CheckboxColumn(
+                "Rolls over", help="Unspent budget carries into the next months (resets each January)"),
+            "Starting rollover": st.column_config.NumberColumn(
+                "Starting rollover", format="dollar", help="Amount carried in at the start of the year"),
+            "Count in monthly total": st.column_config.CheckboxColumn(
+                "Count in monthly total",
+                help="Untick for things like rent that you don't want in “Spent this month”"),
+            "Hidden": st.column_config.CheckboxColumn("Hidden", help="Hide from lists and the plan"),
+        },
+    )
+    if st.button("Save categories", type="primary", key="cats_save"):
+        rows = [{
+            "id": r["id"], "name": r["Name"], "kind": r["Type"] or "expense",
+            "sort_order": r["Order"] if not pd.isna(r["Order"]) else 999,
+            "use_rollover": r["Rolls over"],
+            "initial_rollover_cents": None if pd.isna(r["Starting rollover"])
+            else round(r["Starting rollover"] * 100),
+            "in_monthly_total": True if pd.isna(r["Count in monthly total"]) else r["Count in monthly total"],
+            "archived": r["Hidden"],
+        } for r in edited.to_dict("records")]
+        try:
+            updated, added = br.save_categories(conn, rows)
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            _flash(f"Categories saved ({added} added)." if added else "Categories saved.")
+            _bump("cat_v")
+            _bump("plan_v")
+            st.rerun()
+
+
+def _accounts_tab(conn):
+    st.caption("Starting balance is what the account had before your first transaction here. "
+               "Credit cards you owe money on have a negative balance.")
+    accts = bdb.list_accounts(conn, include_archived=True)
+    df = pd.DataFrame(accts, columns=["id", "name", "kind", "initial_balance_cents", "sort_order", "archived"])
+    view = pd.DataFrame({
+        "id": df["id"], "Name": df["name"], "Type": df["kind"],
+        "Starting balance": df["initial_balance_cents"] / 100.0, "Order": df["sort_order"],
+        "Hidden": df["archived"].astype(bool),
+    })
+    version = st.session_state.get("acct_v", 0)
+    edited = st.data_editor(
+        view, key=f"budget_accts_{version}", hide_index=True, num_rows="add",
+        column_config={
+            "id": None,
+            "Name": st.column_config.TextColumn("Name", required=True),
+            "Type": st.column_config.SelectboxColumn("Type", options=bdb.ACCOUNT_KINDS, default="other"),
+            "Starting balance": st.column_config.NumberColumn("Starting balance", format="dollar"),
+            "Order": st.column_config.NumberColumn("Order", step=1),
+            "Hidden": st.column_config.CheckboxColumn("Hidden", help="Closed accounts"),
+        },
+    )
+    if st.button("Save accounts", type="primary", key="accts_save"):
+        rows = [{
+            "id": r["id"], "name": r["Name"], "kind": r["Type"] or "other",
+            "initial_balance_cents": None if pd.isna(r["Starting balance"])
+            else round(r["Starting balance"] * 100),
+            "sort_order": r["Order"] if not pd.isna(r["Order"]) else 999,
+            "archived": r["Hidden"],
+        } for r in edited.to_dict("records")]
+        try:
+            updated, added = br.save_accounts(conn, rows)
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            _flash(f"Accounts saved ({added} added)." if added else "Accounts saved.")
+            _bump("acct_v")
+            st.rerun()

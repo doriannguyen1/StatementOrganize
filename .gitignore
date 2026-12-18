@@ -6,3 +6,5 @@ __pycache__/
 # Personal settings saved by the app
 settings.json
 settings.tmp
+data/
+*.db
