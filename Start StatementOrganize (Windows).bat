@@ -2,9 +2,16 @@
 title StatementOrganize
 cd /d "%~dp0"
 
-where python >nul 2>nul
-if errorlevel 1 (
-    echo Python isn't installed. Get it from https://www.python.org/downloads/
+rem Use the newest installed Python (the py launcher picks it); newer versions start faster.
+set "PY="
+where py >nul 2>nul
+if not errorlevel 1 set "PY=py -3"
+if not defined PY (
+    where python >nul 2>nul
+    if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+    echo Python isn't installed. Get the latest version from https://www.python.org/downloads/
     echo During install, tick "Add python.exe to PATH". Then run this again.
     pause
     exit /b 1
@@ -12,7 +19,7 @@ if errorlevel 1 (
 
 if not exist ".venv\Scripts\python.exe" (
     echo First-time setup: installing what the app needs. This takes a minute...
-    python -m venv .venv || goto :error
+    %PY% -m venv .venv || goto :error
     ".venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
     ".venv\Scripts\python.exe" -m pip install --quiet -r requirements.txt || goto :error
 )
