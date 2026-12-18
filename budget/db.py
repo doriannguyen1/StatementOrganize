@@ -79,6 +79,14 @@ CREATE TABLE IF NOT EXISTS transactions (
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Accounts the user has checked against their bank for a month (Monthly page).
+CREATE TABLE IF NOT EXISTS account_checks (
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    month      TEXT NOT NULL,            -- 'YYYY-MM'
+    checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (account_id, month)
+);
+
 CREATE INDEX IF NOT EXISTS ix_txn_date     ON transactions(date);
 CREATE INDEX IF NOT EXISTS ix_txn_category ON transactions(category_id);
 CREATE INDEX IF NOT EXISTS ix_txn_account  ON transactions(account_id);
