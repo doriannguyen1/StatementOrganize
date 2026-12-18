@@ -21,4 +21,4 @@ showWidgetBorder = true
 dataframeHeaderBackgroundColor = "#c3c9d2"
 dataframeHeaderTextColor = "#1c222b"
 dataframeBorderColor = "#b7bec9"
-chartCategoricalColors = ["#0f7c86", "#e0792f", "#5b6bbf", "#c2477a", "#6a9a3a", "#8a6d3b"]
+chartCategoricalColors = ["#00869b", "#e0792f", "#5b6bbf", "#c2477a", "#6a9a3a", "#8a6d3b"]
