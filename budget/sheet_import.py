@@ -5,8 +5,8 @@ Income and Transfers tabs. The Monthly/Annual Summary tabs are reports and
 are not imported: the app computes them from the data.
 
 Usage:
-    from utils import budget_db
-    from utils.budget_sheet_import import import_budget_workbook
+    from budget import db as budget_db
+    from budget.sheet_import import import_budget_workbook
     conn = budget_db.connect()
     report = import_budget_workbook("data/Budget 2026.xlsx", conn)
 """
@@ -15,7 +15,7 @@ from datetime import date, datetime
 
 import openpyxl
 
-from utils import budget_db
+from budget import db as budget_db
 
 SOURCE = "sheet:Budget 2026"
 

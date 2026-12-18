@@ -1,5 +1,5 @@
-from utils.Helper import cleanBilt, cleanC1
-from utils.transactions import txn
+from statements.legacy_helpers import cleanBilt, cleanC1
+from statements.transactions import txn
 
 
 def _legacy_parse(rows, clean):

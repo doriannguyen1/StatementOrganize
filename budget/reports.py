@@ -18,10 +18,11 @@ The rules copy the "Budget 2026" Google Sheet:
 """
 
 import calendar
+import re
 
 import pandas as pd
 
-from utils.budget_db import (TXN_KINDS, clean_name, month_bounds, to_iso_date)
+from budget.db import (TXN_KINDS, clean_name, month_bounds, to_iso_date)
 
 MONTH_LABELS = [calendar.month_abbr[m] for m in range(1, 13)]  # Jan..Dec
 UNCATEGORIZED = "Uncategorized"
@@ -552,7 +553,7 @@ def save_categories(conn, rows):
 def save_accounts(conn, rows):
     """rows: dicts with id (None/NaN for new), name, kind, initial_balance_cents,
     sort_order, archived. Same rules as save_categories. Returns (updated, added)."""
-    from utils.budget_db import ACCOUNT_KINDS
+    from budget.db import ACCOUNT_KINDS
     seen = set()
     clean = []
     for r in rows:
@@ -591,3 +592,127 @@ def save_accounts(conn, rows):
     except Exception as exc:
         raise ValueError(f"Couldn't save accounts: {exc}") from None
     return updated, added
+
+
+# --------------------------------------------------------------- net worth --
+
+ACCOUNT_GROUPS = {"checking": "Cash", "savings": "Cash", "investment": "Investments",
+                  "credit": "Debts", "loan": "Debts"}
+NET_WORTH_GROUPS = ["Cash", "Investments", "Debts", "Other"]
+
+
+def net_worth_by_month(conn):
+    """Account balances at the end of every month from the first transaction to
+    the latest, summed by group (Cash, Investments, Debts, Other).
+
+    Returns a DataFrame: month ('YYYY-MM'), plus one *_cents column per group and
+    net_worth_cents (all of them together). Debts are negative.
+    """
+    months = sorted(transaction_months(conn))
+    if not months:
+        return pd.DataFrame(columns=["month", "net_worth_cents"])
+    first, last = months[0], months[-1]
+    out = []
+    y, m = int(first[:4]), int(first[5:7])
+    while f"{y:04d}-{m:02d}" <= last:
+        month = f"{y:04d}-{m:02d}"
+        acc = account_balances(conn, month)
+        groups = acc["kind"].map(ACCOUNT_GROUPS).fillna("Other")
+        sums = acc.groupby(groups)["balance_cents"].sum()
+        row = {"month": month}
+        for g in NET_WORTH_GROUPS:
+            row[f"{g.lower()}_cents"] = int(sums.get(g, 0))
+        row["net_worth_cents"] = int(acc["balance_cents"].sum())
+        out.append(row)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return pd.DataFrame(out)
+
+
+# ----------------------------------------------------------- subscriptions --
+
+_NOISE = re.compile(r"^(aplpay|tst\*|sq \*|sp \*|pp\*|paypal \*)\s*", re.I)
+
+
+def _merchant_key(description):
+    """Description -> a key that stays the same from charge to charge: lowercase,
+    payment-app prefixes and store/reference numbers dropped."""
+    s = _NOISE.sub("", description.strip().lower())
+    s = re.sub(r"[#*]?\d[\d-]*", " ", s)        # store numbers, reference ids
+    s = re.sub(r"[^a-z&.' ]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _is_monthly(dates, amounts):
+    """At least 3 different months, about one charge a month on roughly the same
+    day, few skipped months, and most charges within 10% (or $1) of the usual
+    amount. A bill that lands on the same day nearly every month may vary more."""
+    months = sorted({d[:7] for d in dates})
+    if len(months) < 3 or len(dates) > 1.5 * len(months):
+        return False
+    y0, m0 = map(int, months[0].split("-"))
+    y1, m1 = map(int, months[-1].split("-"))
+    if len(months) < 0.7 * ((y1 - y0) * 12 + m1 - m0 + 1):
+        return False
+    days = [int(d[8:10]) for d in dates]
+    usual_day = sorted(days)[len(days) // 2]
+    on_day = [min(abs(d - usual_day), 31 - abs(d - usual_day)) <= 4 for d in days]
+    if sum(on_day) < 0.75 * len(days):
+        return False
+    usual = pd.Series(amounts).median()
+    close = [abs(a - usual) <= max(usual * 0.10, 100) for a in amounts]
+    needed = 0.5 if sum(on_day) >= 0.9 * len(days) else 0.75
+    return sum(close) >= needed * len(amounts)
+
+
+def find_subscriptions(conn, active_days=45):
+    """Charges that look like monthly subscriptions or bills.
+
+    Groups expenses by merchant (see _merchant_key). A merchant whose charges are
+    monthly and steady counts as one subscription; otherwise each steady price
+    it charges is checked on its own (one Apple bill line can hide several),
+    unless it is charged more than four times a month (a shop, not a bill).
+
+    Returns a DataFrame, biggest yearly cost first: Name (most common
+    description), Category, usual_cents, charges, months, first_date, last_date,
+    active (charged within active_days of the latest transaction), yearly_cents.
+    """
+    rows = conn.execute(
+        """
+        SELECT t.date, t.amount_cents, t.description, c.name AS category
+        FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
+        WHERE t.kind = 'expense' AND t.amount_cents > 0 AND t.description != ''
+        ORDER BY t.date
+        """).fetchall()
+    cols = ["Name", "Category", "usual_cents", "charges", "months", "first_date",
+            "last_date", "active", "yearly_cents"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    df = pd.DataFrame([dict(r) for r in rows])
+    df["key"] = df["description"].map(_merchant_key)
+    df = df[df["key"] != ""]
+    latest = pd.Timestamp(conn.execute("SELECT MAX(date) FROM transactions").fetchone()[0])
+
+    def summarize(g):
+        usual = int(g["amount_cents"].median())
+        last = g["date"].max()
+        return {
+            "Name": " ".join(g["description"].mode().iloc[0].split()),
+            "Category": g["category"].mode().iloc[0] if g["category"].notna().any() else UNCATEGORIZED,
+            "usual_cents": usual, "charges": len(g), "months": g["date"].str[:7].nunique(),
+            "first_date": g["date"].min(), "last_date": last,
+            "active": (latest - pd.Timestamp(last)).days <= active_days,
+            "yearly_cents": usual * 12,
+        }
+
+    found = []
+    for _, g in df.groupby("key"):
+        if _is_monthly(g["date"].tolist(), g["amount_cents"].tolist()):
+            found.append(summarize(g))
+            continue
+        if len(g) > 4 * g["date"].str[:7].nunique():
+            continue  # a shop visited many times a month, not a bill
+        for _, p in g.groupby("amount_cents"):
+            if _is_monthly(p["date"].tolist(), p["amount_cents"].tolist()):
+                found.append(summarize(p))
+    out = pd.DataFrame(found, columns=cols)
+    return out.sort_values(["active", "yearly_cents"], ascending=False, ignore_index=True)

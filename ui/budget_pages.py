@@ -1,6 +1,6 @@
 """Budget pages for the StatementOrganize app (Monthly, Annual, Transactions, Plan & setup).
 
-The money math lives in utils/budget_reports.py; this file is only the screens.
+The money math lives in budget/reports.py; this file is only the screens.
 Wire them into app.py's st.navigation with st.Page(monthly_page, ...), etc.
 """
 
@@ -10,9 +10,9 @@ import os
 import pandas as pd
 import streamlit as st
 
-import budget_charts as bc
-from utils import budget_db as bdb
-from utils import budget_reports as br
+from ui import charts as bc
+from budget import db as bdb
+from budget import reports as br
 
 BUDGET_DB_PATH = os.environ.get("BUDGET_DB", str(bdb.DB_PATH))
 
@@ -65,7 +65,7 @@ def _empty_state(conn):
         "or card sites, and click **Add to budget** at the bottom.\n"
         "2. Optionally, set your monthly plan, categories and starting balances on "
         "**Budget → Plan & setup**.\n\n"
-        "Moving over from the Google Sheet? Run `python import_budget_sheet.py` once "
+        "Moving over from the Google Sheet? Run `python -m cli.import_budget_sheet` once "
         "to bring everything in."
     )
     return True
@@ -619,3 +619,88 @@ def _accounts_tab(conn):
             _flash(f"Accounts saved ({added} added)." if added else "Accounts saved.")
             _bump("acct_v")
             st.rerun()
+
+
+# --------------------------------------------------------------- net worth --
+
+def net_worth_page():
+    _with_db(_net_worth)
+
+
+def _net_worth(conn):
+    st.title("Net worth")
+    df = br.net_worth_by_month(conn)
+    if df.empty:
+        st.info("No transactions yet.")
+        return
+    now, first = df.iloc[-1], df.iloc[0]
+    c1, c2, c3 = st.columns(3)
+    c1.metric(f"Net worth, end of {_month_label(now['month'])}", _money(now["net_worth_cents"]),
+              border=True)
+    if len(df) > 1:
+        prev = df.iloc[-2]
+        month_change = now["net_worth_cents"] - prev["net_worth_cents"]
+        c2.metric(f"Change since {_month_label(prev['month'])}",
+                  f"{'+' if month_change >= 0 else '-'}{_money(abs(month_change))}", border=True)
+        total_change = now["net_worth_cents"] - first["net_worth_cents"]
+        c3.metric(f"Change since {_month_label(first['month'])}",
+                  f"{'+' if total_change >= 0 else '-'}{_money(abs(total_change))}", border=True)
+    st.altair_chart(bc.net_worth(df), use_container_width=True)
+    st.caption("Balances at the end of each month from your accounts on Plan & setup: cash is "
+               "checking and savings, debts are credit cards and loans. Investment balances only "
+               "change when a transaction is recorded, so market gains show up only if you add them.")
+
+    table = pd.DataFrame({"Month": [_month_label(m) for m in df["month"]]})
+    for col, label in bc.NET_WORTH_SERIES:
+        table[label] = df[col] / 100.0
+    st.dataframe(table.iloc[::-1], hide_index=True,
+                 column_config={label: MONEY for _, label in bc.NET_WORTH_SERIES})
+
+
+# ----------------------------------------------------------- subscriptions --
+
+def subscriptions_page():
+    _with_db(_subscriptions)
+
+
+def _sub_table(df):
+    return pd.DataFrame({
+        "Name": df["Name"], "Category": df["Category"],
+        "Each month": df["usual_cents"] / 100.0, "Per year": df["yearly_cents"] / 100.0,
+        "Charges": df["charges"],
+        "First charge": pd.to_datetime(df["first_date"]).dt.date,
+        "Last charge": pd.to_datetime(df["last_date"]).dt.date,
+    })
+
+
+SUB_COLUMNS = {
+    "Each month": MONEY, "Per year": MONEY,
+    "First charge": st.column_config.DateColumn(format="MMM D, YYYY"),
+    "Last charge": st.column_config.DateColumn(format="MMM D, YYYY"),
+}
+
+
+def _subscriptions(conn):
+    st.title("Subscriptions")
+    st.caption("Charges from the same place, at about the same price, on about the same day "
+               "each month for at least three months. Found from your transactions, so "
+               "double-check anything that looks off.")
+    subs = br.find_subscriptions(conn)
+    active, stopped = subs[subs["active"]], subs[~subs["active"]]
+    if subs.empty:
+        st.info("No monthly charges found yet. They show up after three months of statements.")
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Active subscriptions", len(active), border=True)
+    c2.metric("Each month", _money(int(active["usual_cents"].sum())), border=True)
+    c3.metric("Per year", _money(int(active["yearly_cents"].sum())), border=True)
+
+    if not active.empty:
+        st.subheader("What they cost a year")
+        st.altair_chart(bc.subscription_costs(active), use_container_width=True)
+        st.dataframe(_sub_table(active), hide_index=True, column_config=SUB_COLUMNS)
+    if not stopped.empty:
+        st.subheader("No longer charging")
+        st.caption("No charge in the last 45 days: canceled, paused, or billed some other way now.")
+        st.dataframe(_sub_table(stopped), hide_index=True, column_config=SUB_COLUMNS)
