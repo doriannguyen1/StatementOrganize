@@ -1,17 +1,17 @@
 """Detects which bank a CSV came from, runs its handler, and builds output rows.
 
-Used by both the app (app.py) and the command line (Main.py).
+Used by both the app (ui/organize.py) and the command line (cli/organize.py).
 """
 
 import csv
 import io
 import os
 
-from utils.handlers.AllyHandler import SECTIONS, AllyHandler
-from utils.handlers.AmexHandler import AmexHandler
-from utils.handlers.C1VentureHandler import C1VentureHandler
-from utils.handlers.ChaseHandler import ChaseHandler
-from utils.handlers.LegacyHandlers import BiltHandler, C1Handler
+from statements.handlers.ally import SECTIONS, AllyHandler
+from statements.handlers.amex import AmexHandler
+from statements.handlers.capital_one import C1VentureHandler
+from statements.handlers.chase import ChaseHandler
+from statements.handlers.legacy import BiltHandler, C1Handler
 
 # key -> (label shown in the app, handler)
 FORMATS = {

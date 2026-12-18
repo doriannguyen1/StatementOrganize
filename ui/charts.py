@@ -1,5 +1,5 @@
 """Charts for the budget pages (Altair). Data comes in as the DataFrames that
-utils/budget_reports.py returns, in cents; the charts show dollars.
+budget/reports.py returns, in cents; the charts show dollars.
 
 Colors match .streamlit/config.toml. The series colors were checked for
 colorblind separation against the page background; every chart has a hover
@@ -9,7 +9,7 @@ tooltip, and the pages show the same numbers in a table next to it.
 import altair as alt
 import pandas as pd
 
-from utils import budget_reports as br
+from budget import reports as br
 
 TEAL = "#00869b"      # main series
 ORANGE = "#e0792f"    # second series / below zero
@@ -180,3 +180,60 @@ def category_totals(expenses):
     labels = alt.Chart(e).mark_text(align="left", dx=6, color=INK).encode(
         y=y, x=x, text=alt.Text("Spent:Q", format="$,.0f"))
     return _style((bars + labels).properties(height=30 * len(e) + 30))
+
+
+# --------------------------------------------------------------- net worth --
+
+NET_WORTH_SERIES = [("net_worth_cents", "Net worth"), ("investments_cents", "Investments"),
+                    ("cash_cents", "Cash"), ("debts_cents", "Debts")]
+
+
+def net_worth(df):
+    """Lines over months: net worth, plus what it's made of (cash, investments, debts)."""
+    long = pd.concat([pd.DataFrame({"Month": pd.to_datetime(df["month"]), "Series": label,
+                                    "Amount": df[col] / 100.0})
+                      for col, label in NET_WORTH_SERIES], ignore_index=True)
+    names = [label for _, label in NET_WORTH_SERIES]
+    x = alt.X("Month:T", title=None, axis=alt.Axis(format="%b %Y", tickCount="month", grid=False))
+    y = alt.Y("Amount:Q", title=None, axis=alt.Axis(format="$,.0f"))
+    color = alt.Color("Series:N", title=None, sort=names,
+                      scale=alt.Scale(domain=names, range=SERIES[:len(names)]))
+    hover = alt.selection_point(fields=["Month"], nearest=True, on="pointerover",
+                                clear="pointerout", empty=False)
+    base = alt.Chart(long)
+    lines = base.mark_line(strokeWidth=2, strokeCap="round", strokeJoin="round").encode(
+        x=x, y=y, color=color,
+        strokeWidth=alt.condition(alt.datum.Series == "Net worth", alt.value(3), alt.value(2)))
+    points = base.mark_point(filled=True, opacity=1, stroke=SURFACE, strokeWidth=2).encode(
+        x=x, y=y, color=color,
+        size=alt.condition(hover, alt.value(110), alt.value(50)),
+        tooltip=[alt.Tooltip("Month:T", format="%B %Y"), alt.Tooltip("Series:N", title=""),
+                 _usd("Amount:Q", "Balance")],
+    ).add_params(hover)
+    guide = base.mark_rule(color=MUTED, strokeWidth=1).encode(x=x).transform_filter(hover)
+    last = long[(long["Month"] == long["Month"].max()) & (long["Series"] == "Net worth")]
+    labels = alt.Chart(last).mark_text(align="left", dx=10, color=INK, fontWeight="bold").encode(
+        x=x, y=y, text=alt.Text("Amount:Q", format="$,.0f"))
+    return _style(alt.layer(guide, lines, points, labels).properties(height=360))
+
+
+# ----------------------------------------------------------- subscriptions --
+
+def subscription_costs(subs):
+    """Horizontal bars: what each subscription costs a year, biggest first."""
+    if subs.empty:
+        return None
+    d = subs.copy()
+    d["Label"] = [f"{n[:34]} · ${c / 100:,.2f}" for n, c in zip(d["Name"], d["usual_cents"])]
+    d["Yearly"] = d["yearly_cents"] / 100.0
+    d["Monthly"] = d["usual_cents"] / 100.0
+    order = d.sort_values("Yearly", ascending=False)["Label"].tolist()
+    y = alt.Y("Label:N", sort=order, title=None, axis=alt.Axis(labelLimit=320))
+    x = alt.X("Yearly:Q", title=None, axis=alt.Axis(format="$,.0f"),
+              scale=alt.Scale(domainMax=d["Yearly"].max() * 1.15))
+    tooltip = ["Name:N", "Category:N", _usd("Monthly:Q", "Each month"), _usd("Yearly:Q", "Per year")]
+    bars = alt.Chart(d).mark_bar(color=TEAL, cornerRadiusEnd=4, height=16, opacity=1).encode(
+        y=y, x=x, tooltip=tooltip)
+    labels = alt.Chart(d).mark_text(align="left", dx=6, color=INK).encode(
+        y=y, x=x, text=alt.Text("Yearly:Q", format="$,.0f"))
+    return _style((bars + labels).properties(height=30 * len(d) + 30))

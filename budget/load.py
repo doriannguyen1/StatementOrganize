@@ -1,6 +1,6 @@
 """Turn cleaned statement transactions into budget-database rows.
 
-No Streamlit here: the Organize page (app.py) shows the proposals from
+No Streamlit here: the Organize page (ui/organize.py) shows the proposals from
 to_budget_rows() in an editable table, then saves them with
 budget_db.insert_transactions() via proposals_to_db_rows().
 
@@ -23,7 +23,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
-from utils import budget_db
+from budget import db as budget_db
 
 IMPORT_KINDS = ["Expense", "Income", "Transfer", "Skip"]
 CARD_FORMATS = {"chase", "c1_venture", "amex"}

@@ -1,18 +1,20 @@
 """Import the budget spreadsheet (exported from Google Sheets as .xlsx) into budget.db.
 
-    python import_budget_sheet.py                       # data/Budget 2026.xlsx -> budget.db
-    python import_budget_sheet.py path/to/Budget.xlsx --db budget.db
-    python import_budget_sheet.py --replace             # re-import after editing the sheet
+Run from the project folder:
+
+    python -m cli.import_budget_sheet                      # data/Budget 2026.xlsx -> budget.db
+    python -m cli.import_budget_sheet path/to/Budget.xlsx --db budget.db
+    python -m cli.import_budget_sheet --replace            # re-import after editing the sheet
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from utils import budget_db
-from utils.budget_sheet_import import import_budget_workbook
+from budget import db as budget_db
+from budget.sheet_import import import_budget_workbook
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def print_report(report, db_path):

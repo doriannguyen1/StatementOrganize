@@ -1,5 +1,5 @@
-from utils.Utils import contains
-from utils.transactions import fmt_amount, txn
+from statements.text import contains
+from statements.transactions import fmt_amount, txn
 
 SECTIONS = ["INCOME", "EXPENSES", "TRANSFER IN", "TRANSFER OUT", "OTHER"]
 

@@ -46,6 +46,9 @@ Keep the black window open while you use it, and close it when you're done.
 4. For merchants with no category, open **Teach it new categories**, pick a merchant and a category.
    It remembers the rule for next time.
 5. Download each cleaned file, one combined CSV, or a zip of everything.
+6. To put them in your budget, scroll to **Add to my budget** at the bottom, check the table,
+   and click **Add to budget**. Nothing goes into the budget until you click it
+   (see [Budget](#budget) below).
 
 ## Budget
 
@@ -53,13 +56,25 @@ The app keeps a budget in a database file, `budget.db`, in this folder (git-igno
 has their own). Under **Budget** at the top:
 
 - **Monthly**: spending by category against your plan (with rollover for categories that use it),
-  income against plan, how much you saved, and every account's balance at the end of the month.
-- **Annual**: income and spending by category for each month of the year.
+  with a chart of what you spent next to each budget, income against plan, how much you saved,
+  and every account's balance at the end of the month.
+- **Annual**: income and spending as a line chart month by month, how much you saved each month,
+  trend lines for the categories you pick (your three biggest to start), each category's total for
+  the year, and the month-by-month tables.
 - **Transactions**: search, fix, add or delete transactions, and export them as CSV.
+- **Net worth**: everything you have (cash, investments) minus what you owe (cards, loans) at the end
+  of each month, as a chart and a table. Investment balances only change when a transaction is
+  recorded, so market gains show up only if you add them.
+- **Subscriptions**: charges that come from the same place, at about the same price, on about the
+  same day every month for at least three months, with what they cost a month and a year. Ones that
+  haven't charged in 45 days are listed separately, which is handy for checking a cancellation went
+  through. It's a best guess from your transactions, so double-check anything that looks off.
 - **Plan & setup**: planned amounts for each month, plus your categories and accounts
   (starting balances, rollover, and whether a category counts in the monthly "Spent" total).
 
-To add statements to it, use **Add to my budget** at the bottom of the Organize page.
+Statements don't go into the budget on their own: uploading them on the Organize page only cleans
+them up. To add them, use **Add to my budget** at the bottom of that page, review the table (you can
+change a row's category or account, or set it to *Skip*), and click **Add to budget**.
 Anything already in the budget is skipped, so re-adding an overlapping statement is safe. Rows that
 *nearly* match something already there (same account and amount within 3 days, e.g. the bank changed
 the description) are set to Skip with a note saying which transaction they look like; change them back
@@ -74,7 +89,7 @@ Refunds and statement credits are added as negative expenses.
 Download the sheet as Excel (File → Download → .xlsx), save it as `data/Budget 2026.xlsx`, then run
 
 ```bash
-python import_budget_sheet.py
+python -m cli.import_budget_sheet
 ```
 
 Add `--replace` to re-import after editing the sheet: it replaces what was imported from the sheet
@@ -92,14 +107,14 @@ The **Settings** page lets you:
 - **back up**, restore, or reset your settings. "Start blank" clears all categories if you want to build your own.
 
 Your settings are saved in `settings.json` in this folder (it isn't committed to git).
-The starter template is `utils/default_settings.json`.
+The starter template is `statements/default_settings.json`.
 
 ## Command-line use
 
 The original workflow still works: put CSVs in `input/`, then run
 
 ```bash
-python Main.py
+python -m cli.organize
 ```
 
 and the cleaned files appear in `output/`, using the same settings as the app.
@@ -113,14 +128,36 @@ streamlit run app.py
 
 ## Project layout
 
-- `app.py`: the app (Organize and Settings pages, navigation)
-- `budget_pages.py`: the Budget pages
-- `utils/budget_db.py`: the database tables and shared helpers
-- `utils/budget_reports.py`: monthly/annual summaries and account balances
-- `utils/budget_load.py`: turns cleaned statements into budget transactions
-- `utils/budget_sheet_import.py`, `import_budget_sheet.py`: importing the Budget 2026 sheet
-- `Main.py`: command-line version
-- `utils/Reader.py`: detects the bank, runs its handler, and lays out the output CSV
-- `utils/handlers/`: one parser per bank
-- `utils/Categories.py`: keyword → category matching
-- `utils/settings.py`, `utils/default_settings.json`: loading and saving settings
+```
+app.py                      starts the app: page setup and the menu
+Start StatementOrganize …   double-click starters for Windows and Mac
+.streamlit/config.toml      the app's colors, and keeps it on this computer only
+
+ui/                         the screens
+  organize.py               Statements → Organize, including "Add to my budget"
+  settings_page.py          Statements → Settings
+  budget_pages.py           the Budget pages (Monthly, Annual, Net worth, …)
+  charts.py                 the charts on the Budget pages
+  theme.py                  page styling the config can't do
+  common.py                 settings helpers shared by the Statements pages
+
+statements/                 reading and cleaning bank CSVs
+  reader.py                 detects the bank, runs its handler, lays out the output CSV
+  handlers/                 one parser per bank (ally, amex, capital_one, chase, legacy)
+  categories.py             keyword → category matching
+  settings.py               loading and saving settings
+  default_settings.json     the starter settings
+
+budget/                     the budget database (no Streamlit, so it can run from a script)
+  db.py                     tables and shared helpers
+  load.py                   turns cleaned statements into budget transactions
+  reports.py                monthly/annual summaries, balances, net worth, subscriptions
+  sheet_import.py           reads the Budget 2026 spreadsheet
+
+cli/                        command-line tools (run from the project folder)
+  organize.py               python -m cli.organize
+  import_budget_sheet.py    python -m cli.import_budget_sheet
+```
+
+Your own files stay in the project folder and are never committed: `budget.db`, `settings.json`,
+`input/`, `output/` and `data/`.

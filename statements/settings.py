@@ -1,6 +1,6 @@
 """Load and save the user's settings (categories, card names, Ally rules).
 
-Defaults ship in utils/default_settings.json. The user's own copy lives in
+Defaults ship in statements/default_settings.json. The user's own copy lives in
 settings.json at the project root (git-ignored) and is created the first
 time they save from the app.
 """

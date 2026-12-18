@@ -1,5 +1,5 @@
-from utils.Categories import get_category
-from utils.transactions import card_name_from_last4, fmt_amount, txn
+from statements.categories import get_category
+from statements.transactions import card_name_from_last4, fmt_amount, txn
 
 
 def _num(value):
