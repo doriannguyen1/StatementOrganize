@@ -273,14 +273,15 @@ def render_teach(combined, settings):
 # ---------------------------------------------------------- add to budget --
 
 BUDGET_COLUMNS = {
-    "import_as": "Add as", "date": "Date", "amount": "Amount", "description": "Description",
-    "category": "Category", "account": "Account", "to_account": "To account",
-    "reason": "Note", "file": "File",
+    "import_as": "Add as", "reason": "Note", "date": "Date", "amount": "Amount",
+    "description": "Description", "category": "Category", "account": "Account",
+    "to_account": "To account", "file": "File",
 }
 
 
-def budget_proposals(processed, settings):
-    """Proposed budget rows for every processed file, plus the names of files left out."""
+def budget_proposals(processed, settings, conn=None):
+    """Proposed budget rows for every processed file, the names of files left out,
+    and how many rows were set to Skip as possible duplicates."""
     proposals, left_out = [], []
     for name, fmt, _, txns in processed:
         if fmt in budget_load.UNSUPPORTED_FORMATS:
@@ -288,10 +289,11 @@ def budget_proposals(processed, settings):
             continue
         proposals += budget_load.to_budget_rows(fmt, txns, settings, file=name)
     budget_load.match_card_payments(proposals)
+    near = budget_load.flag_possible_duplicates(conn, proposals)
     df = pd.DataFrame(proposals, columns=budget_load.PROPOSAL_COLS)
     df = df.sort_values(["file", "date"], kind="stable").reset_index(drop=True)
     df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.date
-    return df, left_out
+    return df, left_out, near
 
 
 def budget_names(conn):
@@ -360,16 +362,23 @@ def render_budget(processed, settings):
                "a spreadsheet. Check the table, fix anything that looks off, then click "
                "**Add to budget**. Anything already in your budget is skipped automatically.")
 
-    df, left_out = budget_proposals(processed, settings)
-    if left_out:
-        st.caption(f"Not included (older file format, can't be added automatically): {', '.join(left_out)}")
-    if df.empty:
-        st.info("There's nothing from these files to add to the budget.")
-        return
-
     path = budget_load.db_path()
     conn = budget_db.connect(path) if path.exists() else None
     try:
+        df, left_out, near = budget_proposals(processed, settings, conn)
+        if left_out:
+            st.caption(f"Not included (older file format, can't be added automatically): {', '.join(left_out)}")
+        if df.empty:
+            st.info("There's nothing from these files to add to the budget.")
+            return
+        if near:
+            st.info(
+                f"**{plural(near, 'row looks', 'rows look')} like {'a transaction' if near == 1 else 'transactions'} "
+                "already in your budget** (same account and amount, within "
+                f"{budget_load.NEAR_MATCH_DAYS} days), so {'it is' if near == 1 else 'they are'} set to *Skip*. "
+                "The **Note** column says which one. If it's really a different transaction, "
+                "change **Add as** back."
+            )
         render_budget_table(conn, path, df)
     finally:
         if conn is not None:
@@ -689,15 +698,15 @@ def backup_tab(settings):
 # --------------------------------------------------------------------- nav --
 
 pages = st.navigation({
-    "Statements": [
-        st.Page(organize_page, title="Organize", icon="📥", default=True),
-        st.Page(settings_page, title="Settings", icon="⚙️", url_path="settings"),
-    ],
     "Budget": [
-        st.Page(budget_pages.monthly_page, title="Monthly", icon="📊", url_path="monthly"),
+        st.Page(budget_pages.monthly_page, title="Monthly", icon="📊", url_path="monthly", default=True),
         st.Page(budget_pages.annual_page, title="Annual", icon="📅", url_path="annual"),
         st.Page(budget_pages.transactions_page, title="Transactions", icon="🧾", url_path="transactions"),
         st.Page(budget_pages.plan_page, title="Plan & setup", icon="🎯", url_path="plan"),
+    ],
+    "Statements": [
+        st.Page(organize_page, title="Organize", icon="📥", url_path="organize"),
+        st.Page(settings_page, title="Settings", icon="⚙️", url_path="settings"),
     ],
 }, position="top")
 pages.run()

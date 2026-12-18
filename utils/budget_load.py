@@ -17,8 +17,10 @@ Rules (matching how the Budget 2026 sheet records things):
 * Old formats (c1_legacy, bilt) -> not offered (no reliable columns).
 """
 
+import difflib
 import os
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 from utils import budget_db
@@ -265,3 +267,104 @@ def existing_keys(conn, rows):
         q = "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk))
         found.update(r[0] for r in conn.execute(q, chunk))
     return [k in found for k in keys]
+
+
+# ------------------------------------------------------- possible duplicates --
+
+NEAR_MATCH_DAYS = 3
+
+
+def _norm(text):
+    return " ".join(str(text or "").upper().split())
+
+
+def _similarity(a, b):
+    return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
+
+
+def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
+    """Mark rows that nearly match a transaction already in the budget.
+
+    A near match is the same account and amount, dated within `days`, but not an
+    exact duplicate (exact ones are skipped automatically on save). Catches a bank
+    changing the description or date between downloads, and rows edited by hand
+    after an earlier import. A new refund (negative expense) also matches an older
+    credit recorded as income of the same amount on the same account.
+
+    Flagged rows default to Skip with a note naming the match; the user can switch
+    them back. Each budget transaction can be claimed by one row only, and
+    transactions that a row in this upload matches exactly are never claimed, so
+    two genuine identical charges don't hide each other. Modifies proposals in
+    place and returns how many were flagged.
+    """
+    if conn is None:
+        return 0
+
+    active = [p for p in proposals if p["import_as"] != "Skip" and p["date"] and p["amount"] is not None]
+    if not active:
+        return 0
+
+    # Exact matches, keyed per file the same way saving does.
+    exact_keys, by_file = {}, {}
+    for p in active:
+        by_file.setdefault(p["file"], []).append(p)
+    for group in by_file.values():
+        rows = [{"kind": p["import_as"].lower(), "date": p["date"],
+                 "amount_cents": budget_db.to_cents(p["amount"]),
+                 "description": str(p["description"] or "").strip(),
+                 "account": budget_db.clean_name(p["account"])} for p in group]
+        for p, key in zip(group, budget_db.make_import_keys(rows)):
+            exact_keys[id(p)] = key
+    present = set()
+    keys = list(exact_keys.values())
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        present.update(r[0] for r in conn.execute(
+            "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
+
+    # Candidate budget transactions in the date window, minus exact matches.
+    dates = sorted(p["date"] for p in active)
+    lo = (date.fromisoformat(dates[0]) - timedelta(days=days)).isoformat()
+    hi = (date.fromisoformat(dates[-1]) + timedelta(days=days)).isoformat()
+    candidates = [dict(r) for r in conn.execute(
+        "SELECT t.id, t.kind, t.date, t.amount_cents, t.description, t.import_key, "
+        "       UPPER(a.name) AS account, UPPER(ta.name) AS to_account "
+        "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
+        "LEFT JOIN accounts ta ON ta.id = t.to_account_id "
+        "WHERE t.date BETWEEN ? AND ?", (lo, hi))]
+    claimed = {c["id"] for c in candidates if c["import_key"] in present}
+
+    flagged = 0
+    for p in active:
+        if exact_keys[id(p)] in present:
+            continue
+        kind = p["import_as"].lower()
+        cents = budget_db.to_cents(p["amount"])
+        account = budget_db.clean_name(p["account"]).upper()
+        day = date.fromisoformat(p["date"])
+        best = None
+        for c in candidates:
+            if c["id"] in claimed or (c["account"] or "") != account:
+                continue
+            same = c["kind"] == kind and c["amount_cents"] == cents
+            refund_vs_income = (kind == "expense" and cents < 0 and c["kind"] == "income"
+                                and c["amount_cents"] == -cents)
+            if not (same or refund_vs_income):
+                continue
+            gap = abs((date.fromisoformat(c["date"]) - day).days)
+            if gap > days:
+                continue
+            score = (gap, -_similarity(p["description"], c["description"]))
+            if best is None or score < best[0]:
+                best = (score, c)
+        if best is None:
+            continue
+        c = best[1]
+        claimed.add(c["id"])
+        flagged += 1
+        p["import_as"] = "Skip"
+        recorded = " (recorded as income)" if c["kind"] != kind else ""
+        p["reason"] = (f"possible duplicate of {c['date']} · {c['description'][:40]} · "
+                       f"${abs(c['amount_cents']) / 100:,.2f}{recorded}, already in your budget. "
+                       "Change Add as if it's a different transaction")
+    return flagged

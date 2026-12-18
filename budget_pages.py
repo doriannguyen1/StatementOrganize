@@ -59,9 +59,11 @@ def _empty_state(conn):
     if not br.is_empty(conn):
         return False
     st.info(
-        "**Your budget is empty.**\n\n"
-        "Add transactions from the **Organize** page, or set up categories and accounts on "
-        "the **Plan & setup** page.\n\n"
+        "**Your budget is empty. Here's how to start:**\n\n"
+        "1. Open **Statements → Organize** at the top, drop in the CSV files from your bank "
+        "or card sites, and click **Add to budget** at the bottom.\n"
+        "2. Optionally, set your monthly plan, categories and starting balances on "
+        "**Budget → Plan & setup**.\n\n"
         "Moving over from the Google Sheet? Run `python import_budget_sheet.py` once "
         "to bring everything in."
     )
