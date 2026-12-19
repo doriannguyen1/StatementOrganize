@@ -296,25 +296,38 @@ def _grid(conn, year, kind):
     return df
 
 
+# Left out of the Annual page's spending total (still in its table and in Net savings).
+NOT_ANNUAL_SPENDING = {"Fronting The Check"}
+
+
 def annual_summary(conn, year):
     """Everything the Annual page shows for an int year.
 
     Returns a dict of DataFrames, all in cents:
     * ``income``   - Category, Jan..Dec, Total, Average (Total / 12)
     * ``expenses`` - same, every expense category (Housing etc. included)
-    * ``summary``  - rows Income / Expenses / Net savings, columns Jan..Dec, Total, Average
+    * ``summary``  - rows Income / Expenses / Net savings, columns Jan..Dec, Total, Average.
+      Expenses leaves out NOT_ANNUAL_SPENDING (money paid for others, mostly paid
+      back as Reimbursements income); Net savings still counts it, so it's what
+      actually stayed in your accounts.
+    * ``left_out`` - {category name: cents} of NOT_ANNUAL_SPENDING spent this year
     """
     year = int(year)
     income = _grid(conn, year, "income")
     expenses = _grid(conn, year, "expense")
-    inc = income[MONTH_LABELS + ["Total"]].sum(axis=0)
-    exp = expenses[MONTH_LABELS + ["Total"]].sum(axis=0)
-    summary = pd.DataFrame([inc, exp, inc - exp], index=["Income", "Expenses", "Net savings"])
+    cols = MONTH_LABELS + ["Total"]
+    inc = income[cols].sum(axis=0)
+    spent_all = expenses[cols].sum(axis=0)
+    others = expenses["Category"].isin(NOT_ANNUAL_SPENDING)
+    exp = expenses.loc[~others, cols].sum(axis=0)
+    left_out = {r["Category"]: int(r["Total"]) for _, r in expenses[others].iterrows() if r["Total"]}
+    summary = pd.DataFrame([inc, exp, inc - spent_all], index=["Income", "Expenses", "Net savings"])
     summary = summary.astype("int64")
     summary["Average"] = summary["Total"] / 12.0
     summary.index.name = "Row"
     summary = summary.reset_index()
-    return {"year": year, "income": income, "expenses": expenses, "summary": summary}
+    return {"year": year, "income": income, "expenses": expenses, "summary": summary,
+            "left_out": left_out}
 
 
 def grid_dollars(df):
