@@ -665,11 +665,15 @@ def net_worth_by_month(conn):
 
 _NOISE = re.compile(r"^(aplpay|tst\*|sq \*|sp \*|pp\*|paypal \*)\s*", re.I)
 
+# Housing costs (rent, utilities, renters insurance) are bills, not subscriptions.
+NOT_SUBSCRIPTIONS = {"Rent & Utilities"}
+
 
 def _merchant_key(description):
     """Description -> a key that stays the same from charge to charge: lowercase,
     payment-app prefixes and store/reference numbers dropped."""
-    s = _NOISE.sub("", description.strip().lower())
+    s = description.split("~")[0]  # Ally adds "~ Future Amount: ... ~ Tran: ..." to some
+    s = _NOISE.sub("", s.strip().lower())
     s = re.sub(r"[#*]?\d[\d-]*", " ", s)        # store numbers, reference ids
     s = re.sub(r"[^a-z&.' ]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
@@ -698,7 +702,8 @@ def _is_monthly(dates, amounts):
 
 
 def find_subscriptions(conn, active_days=45):
-    """Charges that look like monthly subscriptions or bills.
+    """Charges that look like monthly subscriptions or bills (housing costs,
+    see NOT_SUBSCRIPTIONS, are left out).
 
     Groups expenses by merchant (see _merchant_key). A merchant whose charges are
     monthly and steady counts as one subscription; otherwise each steady price
@@ -721,6 +726,9 @@ def find_subscriptions(conn, active_days=45):
     if not rows:
         return pd.DataFrame(columns=cols)
     df = pd.DataFrame([dict(r) for r in rows])
+    df = df[~df["category"].isin(NOT_SUBSCRIPTIONS)]
+    if df.empty:
+        return pd.DataFrame(columns=cols)
     df["key"] = df["description"].map(_merchant_key)
     df = df[df["key"] != ""]
     latest = pd.Timestamp(conn.execute("SELECT MAX(date) FROM transactions").fetchone()[0])
