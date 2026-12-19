@@ -103,6 +103,25 @@ CREATE TABLE IF NOT EXISTS deleted_imports (
     deleted_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Subscriptions the user added on the Subscriptions page (ones the app can't
+-- find by itself, like yearly plans). match: text from the statement
+-- description, to find its charges.
+CREATE TABLE IF NOT EXISTS my_subscriptions (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    every_months INTEGER NOT NULL DEFAULT 1 CHECK (every_months > 0),
+    match        TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Subscriptions the app found that the user removed (not really subscriptions).
+CREATE TABLE IF NOT EXISTS hidden_subscriptions (
+    sub_key   TEXT PRIMARY KEY,
+    name      TEXT NOT NULL DEFAULT '',
+    hidden_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS ix_txn_date     ON transactions(date);
 CREATE INDEX IF NOT EXISTS ix_txn_category ON transactions(category_id);
 CREATE INDEX IF NOT EXISTS ix_txn_account  ON transactions(account_id);

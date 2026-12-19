@@ -73,8 +73,8 @@ def expense_table(conn, month):
 
     Columns: category_id, Category, in_monthly_total, use_rollover,
     budgeted_cents, spent_cents, rollover_cents (<NA> when the category does not
-    roll over), remaining_cents. Archived categories are left out unless they have
-    a plan or spending that month. An Uncategorized row (category_id None) is
+    roll over), remaining_cents. Hidden (archived) categories are left out, budget
+    and all, unless they have spending that month. An Uncategorized row (category_id None) is
     added when there is uncategorized spending.
     """
     start, end = month_bounds(month)
@@ -102,7 +102,7 @@ def expense_table(conn, month):
 
     out = []
     for r in rows:
-        if r["archived"] and not r["budgeted"] and not r["spent"]:
+        if r["archived"] and not r["spent"]:
             continue
         rollover = (r["initial_rollover_cents"] + r["plan_before"] - r["spent_before"]
                     if r["use_rollover"] else None)
@@ -132,7 +132,8 @@ def expense_table(conn, month):
 
 def income_table(conn, month):
     """One row per income category: category_id, Category, planned_cents,
-    actual_cents, diff_cents (actual - planned). Uncategorized income gets its own row."""
+    actual_cents, diff_cents (actual - planned). Uncategorized income gets its own row.
+    Hidden categories are left out unless they have income that month."""
     start, end = month_bounds(month)
     rows = conn.execute(
         """
@@ -148,7 +149,7 @@ def income_table(conn, month):
         """, {"month": month, "start": start, "end": end}).fetchall()
     out = [{"category_id": r["id"], "Category": r["name"], "planned_cents": r["planned"],
             "actual_cents": r["actual"], "diff_cents": r["actual"] - r["planned"]}
-           for r in rows if not (r["archived"] and not r["planned"] and not r["actual"])]
+           for r in rows if not (r["archived"] and not r["actual"])]
     unc = conn.execute(
         "SELECT COALESCE(SUM(amount_cents), 0), COUNT(*) FROM transactions "
         "WHERE kind = 'income' AND category_id IS NULL AND date >= ? AND date < ?",
@@ -725,7 +726,8 @@ def find_subscriptions(conn, active_days=45):
 
     Returns a DataFrame, biggest yearly cost first: Name (most common
     description), Category, usual_cents, charges, months, first_date, last_date,
-    active (charged within active_days of the latest transaction), yearly_cents.
+    active (charged within active_days of the latest transaction), yearly_cents,
+    key (stays the same between runs; used to remove one, see hide_subscription).
     """
     rows = conn.execute(
         """
@@ -735,7 +737,7 @@ def find_subscriptions(conn, active_days=45):
         ORDER BY t.date
         """).fetchall()
     cols = ["Name", "Category", "usual_cents", "charges", "months", "first_date",
-            "last_date", "active", "yearly_cents"]
+            "last_date", "active", "yearly_cents", "key"]
     if not rows:
         return pd.DataFrame(columns=cols)
     df = pd.DataFrame([dict(r) for r in rows])
@@ -746,7 +748,7 @@ def find_subscriptions(conn, active_days=45):
     df = df[df["key"] != ""]
     latest = pd.Timestamp(conn.execute("SELECT MAX(date) FROM transactions").fetchone()[0])
 
-    def summarize(g):
+    def summarize(g, key):
         usual = int(g["amount_cents"].median())
         last = g["date"].max()
         return {
@@ -755,18 +757,102 @@ def find_subscriptions(conn, active_days=45):
             "usual_cents": usual, "charges": len(g), "months": g["date"].str[:7].nunique(),
             "first_date": g["date"].min(), "last_date": last,
             "active": (latest - pd.Timestamp(last)).days <= active_days,
-            "yearly_cents": usual * 12,
+            "yearly_cents": usual * 12, "key": key,
         }
 
     found = []
-    for _, g in df.groupby("key"):
+    for key, g in df.groupby("key"):
         if _is_monthly(g["date"].tolist(), g["amount_cents"].tolist()):
-            found.append(summarize(g))
+            found.append(summarize(g, key))
             continue
         if len(g) > 4 * g["date"].str[:7].nunique():
             continue  # a shop visited many times a month, not a bill
-        for _, p in g.groupby("amount_cents"):
+        for amount, p in g.groupby("amount_cents"):
             if _is_monthly(p["date"].tolist(), p["amount_cents"].tolist()):
-                found.append(summarize(p))
+                found.append(summarize(p, f"{key}|{amount}"))
     out = pd.DataFrame(found, columns=cols)
+    return out.sort_values(["active", "yearly_cents"], ascending=False, ignore_index=True)
+
+
+# ------------------------------------------------- subscriptions you manage --
+
+SUB_FREQUENCIES = {1: "Monthly", 3: "Every 3 months", 6: "Every 6 months", 12: "Yearly"}
+
+
+def add_my_subscription(conn, name, amount_cents, every_months=1, match=""):
+    """Add a subscription by hand. match: text from its statement description
+    (optional), used to find its charges. Raises ValueError on bad input."""
+    name = clean_name(name)
+    if not name:
+        raise ValueError("Give the subscription a name.")
+    if not amount_cents or amount_cents <= 0:
+        raise ValueError("Enter what it costs each time it charges.")
+    if int(every_months) not in SUB_FREQUENCIES:
+        raise ValueError("Pick how often it charges.")
+    with conn:
+        conn.execute("INSERT INTO my_subscriptions(name, amount_cents, every_months, match) VALUES (?, ?, ?, ?)",
+                     (name, int(amount_cents), int(every_months), str(match or "").strip()))
+
+
+def delete_my_subscription(conn, sub_id):
+    with conn:
+        conn.execute("DELETE FROM my_subscriptions WHERE id = ?", (int(sub_id),))
+
+
+def hide_subscription(conn, key, name=""):
+    """Remove a found subscription from the list (it isn't really one)."""
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO hidden_subscriptions(sub_key, name) VALUES (?, ?)", (key, name))
+
+
+def unhide_subscription(conn, key):
+    with conn:
+        conn.execute("DELETE FROM hidden_subscriptions WHERE sub_key = ?", (key,))
+
+
+def hidden_subscriptions(conn):
+    """{key: name} of found subscriptions the user removed."""
+    return {r["sub_key"]: r["name"] for r in conn.execute(
+        "SELECT sub_key, name FROM hidden_subscriptions ORDER BY name")}
+
+
+def all_subscriptions(conn, active_days=45):
+    """Found subscriptions (find_subscriptions) minus removed ones, plus the
+    user's own. A found one whose name contains one of the user's match texts
+    is left out, since the user's entry covers it.
+
+    Same columns as find_subscriptions, plus source ("found" or "yours"), id
+    (yours only) and every_months. For yours, usual_cents is the cost per month
+    (a $120 yearly plan is $10 a month) and the dates and charge count come from
+    expenses whose description contains its match text and whose amount is
+    within 10% (or $1) of its price. Yours always count as
+    active: delete them when they're canceled.
+    """
+    found = find_subscriptions(conn, active_days)
+    hidden = hidden_subscriptions(conn)
+    found = found[~found["key"].isin(hidden)].assign(source="found", id=None, every_months=1)
+    rows = []
+    for m in conn.execute("SELECT * FROM my_subscriptions ORDER BY name"):
+        match = m["match"]
+        charges = []
+        if match:
+            charges = conn.execute(
+                "SELECT t.date, c.name AS category FROM transactions t "
+                "LEFT JOIN categories c ON c.id = t.category_id "
+                "WHERE t.kind = 'expense' AND instr(UPPER(t.description), UPPER(?)) > 0 "
+                "  AND ABS(t.amount_cents - ?) <= MAX(? / 10, 100) "  # its price, not other shopping there
+                "ORDER BY t.date", (match, m["amount_cents"], m["amount_cents"])).fetchall()
+            found = found[~found["Name"].str.upper().str.contains(match.upper(), regex=False)]
+        cats = pd.Series([c["category"] for c in charges if c["category"]], dtype=object)
+        rows.append({
+            "Name": m["name"], "Category": cats.mode().iloc[0] if len(cats) else "",
+            "usual_cents": round(m["amount_cents"] / m["every_months"]), "charges": len(charges),
+            "months": len({c["date"][:7] for c in charges}),
+            "first_date": charges[0]["date"] if charges else None,
+            "last_date": charges[-1]["date"] if charges else None,
+            "active": True, "yearly_cents": round(m["amount_cents"] * 12 / m["every_months"]),
+            "key": f"mine|{m['id']}", "source": "yours", "id": m["id"], "every_months": m["every_months"],
+        })
+    mine = pd.DataFrame(rows, columns=list(found.columns))
+    out = pd.concat([found, mine], ignore_index=True) if len(mine) else found.reset_index(drop=True)
     return out.sort_values(["active", "yearly_cents"], ascending=False, ignore_index=True)

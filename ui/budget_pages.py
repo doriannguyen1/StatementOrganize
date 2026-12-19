@@ -49,6 +49,40 @@ def _md_money(cents):
     return _money(cents).replace("$", "\\$")
 
 
+# Money colors: green for money in or left over, red for over budget, owed or lost.
+GREEN = "color: #13723a; font-weight: 600"
+RED = "color: #b42318; font-weight: 600"
+BOLD = "font-weight: 700"
+
+
+def _whole_dollars(value):
+    """A dollar amount rounded to the dollar, for wide tables: $1,235 / -$12 / blank."""
+    if value is None or pd.isna(value):
+        return ""
+    return f"-${abs(value):,.0f}" if value < 0 else f"${value:,.0f}"
+
+
+def _sign_color(value):
+    if not isinstance(value, (int, float)) or pd.isna(value) or abs(value) < 0.005:
+        return ""
+    return GREEN if value > 0 else RED
+
+
+def _colored(df, signed=(), green=(), total=True, whole_dollars=()):
+    """df styled for st.dataframe: signed columns green when positive and red when
+    negative, green columns always green (income), a bold last row when total is
+    True, and whole_dollars columns rounded to the dollar (wide tables)."""
+    styler = df.style.format(_whole_dollars, subset=list(whole_dollars))
+    if signed:
+        styler = styler.map(_sign_color, subset=list(signed))
+    if green:
+        styler = styler.map(lambda v: GREEN if _sign_color(v) else "", subset=list(green))
+    if total and len(df):
+        last = df.index[-1]
+        styler = styler.apply(lambda row: [BOLD if row.name == last else ""] * len(row), axis=1)
+    return styler
+
+
 def _month_label(month):
     return datetime.date(int(month[:4]), int(month[5:7]), 1).strftime("%B %Y")
 
@@ -97,6 +131,26 @@ def monthly_page():
     _with_db(_monthly)
 
 
+def _month_picker(options, default):
+    """Month dropdown with ◀ (earlier) and ▶ (later) buttons. options: newest first."""
+    key = "monthly_month"
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default
+
+    def step(delta):  # options run newest first, so earlier is further down the list
+        i = options.index(st.session_state[key]) + delta
+        if 0 <= i < len(options):
+            st.session_state[key] = options[i]
+
+    i = options.index(st.session_state[key])
+    prev_col, pick_col, next_col = st.columns([1, 10, 1], vertical_alignment="bottom")
+    prev_col.button("◀", key="month_prev", on_click=step, args=(1,), disabled=i == len(options) - 1,
+                    help="Previous month", use_container_width=True)
+    next_col.button("▶", key="month_next", on_click=step, args=(-1,), disabled=i == 0,
+                    help="Next month", use_container_width=True)
+    return pick_col.selectbox("Month", options, key=key, format_func=_month_label)
+
+
 def _monthly(conn):
     st.title("Monthly summary")
     months = br.transaction_months(conn)
@@ -105,8 +159,7 @@ def _monthly(conn):
     if not options:
         st.info("No transactions or plans yet.")
         return
-    default = options.index(months[0]) if months else 0
-    month = st.selectbox("Month", options, index=default, format_func=_month_label)
+    month = _month_picker(options, default=months[0] if months else options[0])
 
     s = br.monthly_summary(conn, month)
     t = s["totals"]
@@ -131,8 +184,10 @@ def _monthly(conn):
               delta_color="normal", border=True,
               help=f"Planned income: {_md_money(t['planned_income_cents'])}")
     saved = t["saved_cents"]
+    income = t["actual_income_cents"]
     c3.metric("Saved this month" if saved >= 0 else "Spent from savings this month",
-              _money(abs(saved)), border=True, help="Income minus spent this month")
+              _money(abs(saved)), border=True, help="Income minus spent this month",
+              delta=f"{saved / income:+.0%} of income" if income > 0 else None, delta_color="normal")
     notes = [f"Planned spending {_md_money(t['planned_expenses_cents'])} · "
              f"planned income {_md_money(t['planned_income_cents'])}."]
     if t["excluded_categories"]:
@@ -164,7 +219,7 @@ def _monthly(conn):
     view = _total_row(view, "Category", sum_cols=["Budgeted", "Spent", "Remaining"])
     view.loc[view.index[-1], ["Rollover", "Status"]] = [_money(int(e["rollover_cents"].fillna(0).sum())), ""]
     st.dataframe(
-        view, hide_index=True,
+        _colored(view, signed=["Remaining"]), hide_index=True,
         column_config={
             "Budgeted": MONEY, "Spent": MONEY, "Remaining": MONEY,
             "Rollover": st.column_config.TextColumn(
@@ -183,8 +238,8 @@ def _monthly(conn):
     iview = pd.DataFrame({"Category": inc["Category"], "Planned": inc["planned_cents"] / 100.0,
                           "Actual": inc["actual_cents"] / 100.0, "Difference": inc["diff_cents"] / 100.0})
     iview = _total_row(iview, "Category", sum_cols=["Planned", "Actual", "Difference"])
-    st.dataframe(iview, hide_index=True,
-                 column_config={"Planned": MONEY, "Actual": MONEY, "Difference": MONEY})
+    st.dataframe(_colored(iview, green=["Actual"], signed=["Difference"]),
+                 hide_index=True, column_config={"Planned": MONEY, "Actual": MONEY, "Difference": MONEY})
 
     # Accounts
     st.subheader("Accounts")
@@ -209,7 +264,8 @@ def _accounts_table(conn, month, acc):
     aview["Checked"] = aview["Checked"].astype(bool)
 
     edited = st.data_editor(
-        aview, hide_index=True, key=f"acct_checks_{month}_{st.session_state.get('acct_v', 0)}",
+        _colored(aview, signed=["Balance"]), hide_index=True,
+        key=f"acct_checks_{month}_{st.session_state.get('acct_v', 0)}",
         height=35 * (len(aview) + 1) + 3,  # every row, so the Total box is in view
         disabled=["Account", "Spent", "Balance", "Type"],
         column_config={
@@ -265,8 +321,11 @@ def _annual(conn):
     # Leave out categories with nothing all year.
     for k in ("income", "expenses"):
         a[k] = a[k][a[k][br.MONTH_LABELS].ne(0).any(axis=1)].reset_index(drop=True)
-    money_cols = {c: MONEY for c in br.MONTH_LABELS + ["Total", "Average"]}
-    money_cols["Average"] = st.column_config.NumberColumn("Monthly average", format="dollar")
+    # Amounts are rounded to the dollar by _colored (whole_dollars). Fixed widths make
+    # a narrow window scroll sideways instead of cutting numbers off.
+    money_cols = {c: st.column_config.Column(c, width=82) for c in br.MONTH_LABELS}
+    money_cols["Total"] = st.column_config.Column("Total", width=96)
+    money_cols["Average"] = st.column_config.Column("Monthly average", width=120)
 
     summary = br.grid_dollars(a["summary"]).rename(columns={"Row": ""})
     t = a["summary"].set_index("Row")["Total"]
@@ -274,8 +333,19 @@ def _annual(conn):
     c1.metric(f"Income in {year}", _money(t["Income"]), border=True)
     c2.metric(f"Spending in {year}", _money(t["Expenses"]), border=True)
     c3.metric("Saved" if t["Net savings"] >= 0 else "Spent from savings",
-              _money(abs(t["Net savings"])), border=True)
-    st.dataframe(summary, hide_index=True, column_config=money_cols)
+              _money(abs(t["Net savings"])), border=True,
+              delta=f"{t['Net savings'] / t['Income']:+.0%} of income" if t["Income"] > 0 else None,
+              delta_color="normal")
+    cols = br.MONTH_LABELS + ["Total", "Average"]
+
+    def summary_row(row):  # Income green; Net savings green or red, and bold
+        label = row.iloc[0]
+        return [(GREEN if label == "Income" and _sign_color(v) else
+                 _sign_color(v) if label == "Net savings" else "") if c in cols else
+                (BOLD if label == "Net savings" else "") for c, v in row.items()]
+
+    st.dataframe(_colored(summary, total=False, whole_dollars=cols).apply(summary_row, axis=1),
+                 hide_index=True, column_config=money_cols)
     if a["left_out"]:
         st.caption("Spending leaves out " + ", ".join(f"{name} ({_money(c)})" for name, c in a["left_out"].items())
                    + ": it's money paid for others, so it's still in the table below and in what you saved. "
@@ -290,7 +360,8 @@ def _annual(conn):
     st.altair_chart(bc.monthly_savings(a["summary"]), use_container_width=True)
 
     st.subheader("Income by category")
-    st.dataframe(_with_grid_total(br.grid_dollars(a["income"])), hide_index=True,
+    income_grid = _with_grid_total(br.grid_dollars(a["income"]))
+    st.dataframe(_colored(income_grid, green=list(money_cols), whole_dollars=list(money_cols)), hide_index=True,
                  column_config=money_cols)
     st.subheader("Spending by category")
     ranked = bc.categories_by_total(a["expenses"])
@@ -304,8 +375,8 @@ def _annual(conn):
             st.altair_chart(trend, use_container_width=True)
         st.markdown(f"**Total for {year}**")
         st.altair_chart(bc.category_totals(a["expenses"]), use_container_width=True)
-    st.dataframe(_with_grid_total(br.grid_dollars(a["expenses"])), hide_index=True,
-                 column_config=money_cols)
+    st.dataframe(_colored(_with_grid_total(br.grid_dollars(a["expenses"])), whole_dollars=list(money_cols)),
+                 hide_index=True, column_config=money_cols)
 
 
 def _with_grid_total(df):
@@ -412,6 +483,13 @@ def _transaction_columns(df):
     }
 
 
+def _amount_colors(row):
+    """Styles for (Type, Amount): money out red, money in green (a refund on
+    spending is money back, so green), transfers plain."""
+    sign = {KIND_LABELS["expense"]: -1, KIND_LABELS["income"]: 1}.get(row["Type"], 0)
+    return ["", _sign_color(sign * row["Amount"]) if sign and pd.notna(row["Amount"]) else ""]
+
+
 def _transaction_editor(view, categories, accounts):
     """The editable transactions table. Category choices: spending categories in
     their order, then income ones (marked "(income)"), then any other names used."""
@@ -422,8 +500,15 @@ def _transaction_editor(view, categories, accounts):
     acct_names = [a["name"] for a in accounts]
     version = st.session_state.get("txn_v", 0)
     key = f"txn_editor_{version}_{int(pd.util.hash_pandas_object(view, index=False).sum())}"
+    # Streamlit only colors cells that can't be edited, so amounts are colored and
+    # locked unless the user switches on editing them.
+    edit_amounts = st.toggle("✏️ Edit amounts", key="txn_edit_amounts",
+                             help="Amounts are colored by which way the money moved. Switch this on to "
+                                  "change one; the colors come back when you switch it off.")
+    shown = view if edit_amounts else view.style.apply(_amount_colors, axis=1, subset=["Type", "Amount"])
     return st.data_editor(
-        view, key=key, hide_index=True, num_rows="delete", disabled=["Type"],
+        shown, key=key, hide_index=True, num_rows="delete",
+        disabled=["Type"] if edit_amounts else ["Type", "Amount"],
         column_config={
             "id": None,
             "Date": st.column_config.DateColumn("Date", format="MM/DD/YYYY", required=True),
@@ -774,11 +859,13 @@ def _net_worth(conn):
     if len(df) > 1:
         prev = df.iloc[-2]
         month_change = now["net_worth_cents"] - prev["net_worth_cents"]
-        c2.metric(f"Change since {_month_label(prev['month'])}",
-                  f"{'+' if month_change >= 0 else '-'}{_money(abs(month_change))}", border=True)
         total_change = now["net_worth_cents"] - first["net_worth_cents"]
-        c3.metric(f"Change since {_month_label(first['month'])}",
-                  f"{'+' if total_change >= 0 else '-'}{_money(abs(total_change))}", border=True)
+        for col, start, change in ((c2, prev, month_change), (c3, first, total_change)):
+            col.metric(f"Change since {_month_label(start['month'])}",
+                       f"{'+' if change >= 0 else '-'}{_money(abs(change))}", border=True,
+                       delta=(f"{change / abs(start['net_worth_cents']):+.1%}"
+                              if start["net_worth_cents"] else ("up" if change >= 0 else "down")),
+                       delta_color="normal")
     st.altair_chart(bc.net_worth(df), use_container_width=True)
     st.caption("Balances at the end of each month from your accounts on Plan & setup: cash is "
                "checking and savings, debts are credit cards and loans. Investment balances only "
@@ -787,8 +874,9 @@ def _net_worth(conn):
     table = pd.DataFrame({"Month": [_month_label(m) for m in df["month"]]})
     for col, label in bc.NET_WORTH_SERIES:
         table[label] = df[col] / 100.0
-    st.dataframe(table.iloc[::-1], hide_index=True,
-                 column_config={label: MONEY for _, label in bc.NET_WORTH_SERIES})
+    labels = [label for _, label in bc.NET_WORTH_SERIES]
+    st.dataframe(_colored(table.iloc[::-1], signed=labels, total=False), hide_index=True,
+                 column_config={label: MONEY for label in labels})
 
 
 # ----------------------------------------------------------- subscriptions --
@@ -800,35 +888,41 @@ def subscriptions_page():
 def _sub_table(df):
     return pd.DataFrame({
         "Name": df["Name"], "Category": df["Category"],
+        "How often": [br.SUB_FREQUENCIES.get(int(e), "") for e in df["every_months"]],
         "Each month": df["usual_cents"] / 100.0, "Per year": df["yearly_cents"] / 100.0,
         "Charges": df["charges"],
         "First charge": pd.to_datetime(df["first_date"]).dt.date,
         "Last charge": pd.to_datetime(df["last_date"]).dt.date,
+        "Added by": df["source"].map({"yours": "You", "found": "Found"}),
     })
 
 
 SUB_COLUMNS = {
-    "Each month": MONEY, "Per year": MONEY,
+    "Each month": st.column_config.NumberColumn(
+        "Each month", format="dollar", help="For ones that charge less often, the cost spread over each month"),
+    "Per year": MONEY,
     "First charge": st.column_config.DateColumn(format="MMM D, YYYY"),
     "Last charge": st.column_config.DateColumn(format="MMM D, YYYY"),
+    "Added by": st.column_config.TextColumn(
+        "Added by", help="Found: spotted in your transactions. You: added below."),
 }
 
 
 def _subscriptions(conn):
     st.title("Subscriptions")
     st.caption("Charges from the same place, at about the same price, on about the same day "
-               "each month for at least three months. Found from your transactions, so "
-               "double-check anything that looks off.")
-    subs = br.find_subscriptions(conn)
+               "each month for at least three months, plus any you add yourself. Found from your "
+               "transactions, so double-check anything that looks off.")
+    subs = br.all_subscriptions(conn)
     active, stopped = subs[subs["active"]], subs[~subs["active"]]
     if subs.empty:
-        st.info("No monthly charges found yet. They show up after three months of statements.")
-        return
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Active subscriptions", len(active), border=True)
-    c2.metric("Each month", _money(int(active["usual_cents"].sum())), border=True)
-    c3.metric("Per year", _money(int(active["yearly_cents"].sum())), border=True)
+        st.info("No monthly charges found yet. They show up after three months of statements, "
+                "or add your own below.")
+    else:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Active subscriptions", len(active), border=True)
+        c2.metric("Each month", _money(int(active["usual_cents"].sum())), border=True)
+        c3.metric("Per year", _money(int(active["yearly_cents"].sum())), border=True)
 
     if not active.empty:
         st.subheader("What they cost a year")
@@ -838,3 +932,57 @@ def _subscriptions(conn):
         st.subheader("No longer charging")
         st.caption("No charge in the last 45 days: canceled, paused, or billed some other way now.")
         st.dataframe(_sub_table(stopped), hide_index=True, column_config=SUB_COLUMNS)
+
+    _add_subscription_form(conn)
+    _remove_subscriptions(conn, subs)
+
+
+def _add_subscription_form(conn):
+    with st.expander("➕ Add a subscription"):
+        st.caption("For ones the app can't spot by itself, like yearly plans or ones that just started.")
+        with st.form("add_sub", clear_on_submit=True):
+            c1, c2, c3 = st.columns([3, 2, 2])
+            name = c1.text_input("Name", placeholder="e.g. Costco membership")
+            amount = c2.number_input("Cost each time ($)", min_value=0.0, step=1.0, format="%.2f")
+            every = c3.selectbox("How often", list(br.SUB_FREQUENCIES), format_func=br.SUB_FREQUENCIES.get)
+            match = st.text_input(
+                "On your statement as (optional)", placeholder="e.g. COSTCO MEMBERSHIP",
+                help="Part of the description its charges have. Used to show when it last charged; "
+                     "a found subscription with this text is replaced by this one.")
+            if st.form_submit_button("Add subscription", type="primary"):
+                try:
+                    br.add_my_subscription(conn, name, round(amount * 100), every, match)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    _flash(f"Added {name.strip()}.")
+                    st.rerun()
+
+
+def _remove_subscriptions(conn, subs):
+    hidden = br.hidden_subscriptions(conn)
+    if subs.empty and not hidden:
+        return
+    with st.expander("✖️ Remove or restore a subscription"):
+        if not subs.empty:
+            labels = {k: f"{n} ({'yours' if src == 'yours' else 'found'})"
+                      for k, n, src in zip(subs["key"], subs["Name"], subs["source"])}
+            pick = st.selectbox("Remove", list(labels), format_func=labels.get, index=None,
+                                placeholder="Pick a subscription",
+                                help="Found ones that aren't really subscriptions are hidden (you can "
+                                     "restore them below). Ones you added are deleted.")
+            if st.button("Remove", disabled=pick is None, key="sub_remove"):
+                row = subs[subs["key"] == pick].iloc[0]
+                if row["source"] == "yours":
+                    br.delete_my_subscription(conn, row["id"])
+                else:
+                    br.hide_subscription(conn, pick, row["Name"])
+                _flash(f"Removed {row['Name']}.")
+                st.rerun()
+        if hidden:
+            back = st.selectbox("Restore a removed one", list(hidden), format_func=hidden.get,
+                                index=None, placeholder="Pick one to bring back")
+            if st.button("Restore", disabled=back is None, key="sub_restore"):
+                br.unhide_subscription(conn, back)
+                _flash(f"Restored {hidden[back]}.")
+                st.rerun()
