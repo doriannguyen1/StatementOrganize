@@ -47,7 +47,7 @@ _MERCHANT_PREFIX = re.compile(r"^(TST\s*\*|SQ\s*\*|SP\s+|CL\s*\*|PY\s*\*|DD\s*\*
 def merchant_key(description):
     """The first real word of a description, for matching rows named differently
     ("SUSHI BAR _1", "Pizzeria 1/1 (Mine)", "TST*CORNER CAFE" ->
-    SUSHI, PIZZERIA, NEVER)."""
+    SUSHI, PIZZERIA, CORNER)."""
     text = _MERCHANT_PREFIX.sub("", normalize(description))
     words = re.findall(r"[A-Z]{3,}", text)
     return words[0] if words else text
@@ -307,8 +307,8 @@ def flag_splits(conn, proposals, days=NEAR_MATCH_DAYS):
 
 def flag_combined(conn, proposals, days=NEAR_MATCH_DAYS):
     """The reverse of a split: 2-4 statement charges (credits included) that the
-    budget has as one entry, e.g. two $62.53 tickets recorded as "United
-    $125.06". The charges must be the same account and merchant, dated within
+    budget has as one entry, e.g. two $62.50 tickets recorded as "Airline
+    $125.00". The charges must be the same account and merchant, dated within
     `days` of the entry, and add up to it exactly. Only entries typed in or from
     a budget sheet count, not ones from earlier statements.
 
