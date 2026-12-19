@@ -276,7 +276,12 @@ def _annual(conn):
     c3.metric("Saved" if t["Net savings"] >= 0 else "Spent from savings",
               _money(abs(t["Net savings"])), border=True)
     st.dataframe(summary, hide_index=True, column_config=money_cols)
-    st.caption("Spending here includes every category (also ones left out of the monthly “Spent” total).")
+    if a["left_out"]:
+        st.caption("Spending leaves out " + ", ".join(f"{name} ({_money(c)})" for name, c in a["left_out"].items())
+                   + ": it's money paid for others, so it's still in the table below and in what you saved. "
+                   "Every other category counts, also ones left out of the monthly “Spent” total.")
+    else:
+        st.caption("Spending here includes every category (also ones left out of the monthly “Spent” total).")
 
     st.subheader("Income and spending by month")
     st.altair_chart(bc.income_vs_spending(a["summary"]), use_container_width=True)

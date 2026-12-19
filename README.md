@@ -1,182 +1,136 @@
 # StatementOrganize
 
-A small app that cleans up the CSV files you download from your bank and credit card sites.
-It puts every transaction in the same layout (Date, Amount, Description, Category, Account),
-fills in categories from keywords you choose, and shows where your money went.
+Clean up the CSV files you download from your bank and card sites, and keep a budget from them.
+Every transaction gets the same layout (Date, Amount, Description, Category, Account), categories
+come from keywords you choose, and the Budget pages show where your money went.
 
 Everything runs on your own computer. Nothing is uploaded anywhere.
 
-## Supported banks and cards
-
-- **Chase** (the card is identified by the last 4 digits in the file name, e.g. `Chase1234_Activity.csv`)
-- **Capital One** (the `transaction_download.csv` export)
-- **American Express** (the `activity.csv` export)
-- **Ally Bank** checking
-- Older Capital One and Bilt exports (no category editing)
-
-The app recognizes the bank from the file's columns. If it guesses wrong, pick the right one from the dropdown.
+**Supported:** Chase (the card is identified by the last 4 digits in the file name, e.g.
+`Chase1234_Activity.csv`), Capital One (`transaction_download.csv`), American Express
+(`activity.csv`) and Ally Bank checking. Older Capital One and Bilt exports can be cleaned but not
+added to the budget. The bank is recognized from the file's columns; if it guesses wrong, pick it
+from the dropdown.
 
 ## Getting started
 
-### 1. Install Python (once)
+1. **Install Python 3.12 or newer** from <https://www.python.org/downloads/> (on Windows, tick
+   **Add python.exe to PATH**). The Start scripts use the newest Python installed. To move an
+   existing setup to a newer Python, delete the `.venv` folder and start the app again.
+2. **Start the app:** double-click `Start StatementOrganize (Windows).bat`, or on a Mac
+   `Start StatementOrganize (Mac).command` (the first time, right-click it → **Open**).
+   The first start takes a minute to install what it needs. Keep the black window open while you
+   use the app.
 
-Download the latest version from <https://www.python.org/downloads/> (3.12 or newer; newer
-versions start the app faster). On Windows, tick **"Add python.exe to PATH"** during install.
-The Start scripts use the newest Python installed.
+To run it from a terminal instead: `pip install -r requirements.txt`, then `streamlit run app.py`.
 
-Already set up on an older Python? Install the new one, delete the `.venv` folder, and start the
-app again: it rebuilds itself on the newest version.
+## Organizing statements
 
-### 2. Start the app
+1. Download your transactions as **CSV** from your bank's or card's website.
+2. Open **Statements → Organize** and drag the files in.
+3. Check the categories; click a cell to change one. **CREDIT** rows are payments or refunds and
+   don't count as spending. For merchants with no category, open **Teach it new categories**: the
+   rule is remembered for next time.
+4. Download each cleaned file, one combined CSV, or a zip of everything.
 
-- **Windows:** double-click `Start StatementOrganize (Windows).bat`
-- **Mac:** double-click `Start StatementOrganize (Mac).command`
-  (the first time, right-click it → **Open** to get past the security warning)
+## Adding statements to the budget
 
-The first start takes a minute while it installs what it needs. The app then opens in your browser
-on the **Monthly** budget page.
-Keep the black window open while you use it, and close it when you're done.
+Nothing goes into the budget until you click **Add to budget** at the bottom of the Organize page.
+Before that:
 
-### 3. Use it
+- **Match names.** Accounts or categories your budget doesn't have (an old card, a category named
+  differently) are listed so you can map them to a budget name or add them as new. Matches are
+  remembered; change them under **Plan & setup → Name matches**.
+- **Review the table.** The **Status** column says what happens to each row: **➕ Will add**,
+  *In budget*, *Skipped* or **⚠ Needs a fix**. You can change any row's type, category or account,
+  or set it to *Skip*.
 
-1. On your bank's or card's website, download your transactions as **CSV**.
-2. Open **Statements → Organize** at the top and drag the files in.
-3. Check the categories. Click a cell to change one. Rows marked **CREDIT** are payments or refunds
-   and aren't counted as spending.
-4. For merchants with no category, open **Teach it new categories**, pick a merchant and a category.
-   It remembers the rule for next time.
-5. Download each cleaned file, one combined CSV, or a zip of everything.
-6. To put them in your budget, scroll to **Add to my budget** at the bottom, check the table,
-   and click **Add to budget**. Nothing goes into the budget until you click it
-   (see [Budget](#budget) below).
+Re-adding an overlapping statement is safe. The app skips:
 
-## Budget
+- rows already in the budget, and statement rows you deleted from it (they don't come back);
+- **near duplicates**: the same amount moving the same way on the same account within 3 days, even
+  if the bank changed the description or the row was recorded as another type;
+- **splits**: one charge recorded as 2–4 parts (say, your share plus *Fronting The Check*). If the
+  parts don't add up to the charge, you get a warning saying by how much;
+- **combined charges**: 2–4 charges you recorded as one entry (two tickets as one purchase).
 
-The app keeps a budget in a database file, `budget.db`, in this folder (git-ignored, so each person
-has their own). Under **Budget** at the top:
+Each skipped row's **Note** says which transaction it matched. Card payments are skipped because
+they're recorded once, as a transfer from your bank; refunds and statement credits are added as
+negative expenses.
 
-- **Monthly**: spending by category against your plan (with rollover for categories that use it),
-  with a chart of what you spent next to each budget, income against plan, how much you saved,
-  and every account's balance at the end of the month.
-- **Annual**: income and spending as a line chart month by month, how much you saved each month,
-  trend lines for the categories you pick (your three biggest to start), each category's total for
-  the year, and the month-by-month tables.
-- **Transactions**: search, fix, add or delete transactions, and export them as CSV.
-- **Net worth**: everything you have (cash, investments) minus what you owe (cards, loans) at the end
-  of each month, as a chart and a table. Investment balances only change when a transaction is
-  recorded, so market gains show up only if you add them.
-- **Subscriptions**: charges that come from the same place, at about the same price, on about the
-  same day every month for at least three months, with what they cost a month and a year. Ones that
-  haven't charged in 45 days are listed separately, which is handy for checking a cancellation went
-  through. It's a best guess from your transactions, so double-check anything that looks off.
-- **Plan & setup**: planned amounts for each month, plus your categories and accounts
-  (starting balances, rollover, and whether a category counts in the monthly "Spent" total).
+## Budget pages
 
-Statements don't go into the budget on their own: uploading them on the Organize page only cleans
-them up. To add them, use **Add to my budget** at the bottom of that page, review the table (you can
-change a row's category or account, or set it to *Skip*), and click **Add to budget**.
-Anything already in the budget is skipped, so re-adding an overlapping statement is safe. Rows that
-*nearly* match something already there (same account and amount within 3 days, e.g. the bank changed
-the description) are set to Skip with a note saying which transaction they look like; change them back
-if they're really different.
-Card payments are skipped there because they're recorded once, as a transfer from your bank.
-Refunds and statement credits are added as negative expenses.
+The budget lives in `budget.db` in this folder. **Back it up** by copying that file.
 
-**Back up** by copying `budget.db` somewhere safe.
+- **Monthly**: spending by category against your plan (with rollover where used), income, savings,
+  and every account's balance at the end of the month. Tick **Checked** once an account matches
+  your statement; the tick clears if a transaction dated that month or earlier is added later.
+- **Annual**: income, spending and savings by month, category trends and totals. Spending leaves
+  out *Fronting The Check* (money paid for others), which still counts in what you saved.
+- **Transactions**: search, edit, add or delete transactions, and export them as CSV. Category
+  lists show spending categories first, then income ones.
+- **Net worth**: what you have minus what you owe, month by month. Investment balances only change
+  when a transaction is recorded.
+- **Subscriptions**: charges from the same place at about the same price every month for at least
+  three months (housing costs aren't counted). Ones that stopped are listed separately.
+- **Plan & setup**: monthly plan amounts, categories (spending and income listed separately),
+  accounts and starting balances, and name matches. **Show hidden** shows archived items.
 
-### Importing the budget spreadsheets
+### Importing yearly budget spreadsheets
 
-Download the sheet as Excel (File → Download → .xlsx), save it as `data/Budget 2026.xlsx`, then run
+Save the sheet as Excel (File → Download → .xlsx) to `data/Budget 2026.xlsx`, then run:
 
 ```bash
 python -m cli.import_budget_sheet
-```
-
-Older years work the same way, several at once if you like:
-
-```bash
 python -m cli.import_budget_sheet "data/Budget 2025.xlsx" "data/Budget 2024.xlsx"
 ```
 
-Each year is its own import. The newest year is in charge: its category order and settings and
-its starting balances stay exactly as they are, and older years only add history before it.
-Categories and accounts that only older years have are added as archived, rows an older sheet has
-from the newest year are skipped, and starting balances that don't line up with the history are
-listed so you can check them (investment growth isn't a transaction, so those accounts often differ).
-
-If an account or category meant something else in an older year (a card that was renamed, say),
-put the renames in `data/sheet_renames.json`; they apply to older sheets only:
+The newest year is in charge: its categories, order and starting balances stay as they are, and
+older years only add history before it (categories and accounts only they have come in archived).
+Starting balances that don't line up with the history are listed for you to check. Put renames for
+older years in `data/sheet_renames.json`:
 
 ```json
 {"account": {"Old card name": "Name in the budget"}, "expense": {}, "income": {}}
 ```
 
-Add `--replace` to re-import a year after editing its sheet: it replaces only what was imported
-from that year's sheet, and leaves other years and transactions added from the app alone.
+`--replace` re-imports a year after you edit its sheet, replacing only what came from that sheet.
 
 ## Settings
 
-The **Settings** page lets you:
+The **Settings** page edits categories and their keywords (a transaction gets the first category,
+top to bottom, with a keyword in its description; keywords are case-sensitive), card names by last
+4 digits, and how Ally transactions are sorted into income, expenses and transfers. You can also
+back up, restore or reset your settings.
 
-- add, rename, reorder and delete **categories**, and edit each one's **keywords**.
-  A transaction gets the first category (top to bottom) with a keyword found in its description.
-  Keywords are case-sensitive.
-- name your **cards** by their last 4 digits, and set default account names
-- adjust how **Ally Bank** transactions are sorted into income, expenses and transfers
-- **back up**, restore, or reset your settings. "Start blank" clears all categories if you want to build your own.
+Settings are saved in `settings.json` (never committed). New setups start from
+`statements/default_settings.json`.
 
-Your settings are saved in `settings.json` in this folder (it isn't committed to git).
-The starter template is `statements/default_settings.json`.
-
-## Command-line use
-
-The original workflow still works: put CSVs in `input/`, then run
-
-```bash
-python -m cli.organize
-```
-
-and the cleaned files appear in `output/`, using the same settings as the app.
-
-To run the app from a terminal instead of the Start script:
-
-```bash
-pip install -r requirements.txt
-streamlit run app.py
-```
+**Command line:** put CSVs in `input/` and run `python -m cli.organize`; cleaned files appear in
+`output/`, using the same settings.
 
 ## Project layout
 
 ```
-app.py                      starts the app: page setup and the menu
-Start StatementOrganize …   double-click starters for Windows and Mac
-.streamlit/config.toml      the app's colors, and keeps it on this computer only
-
-ui/                         the screens
-  organize.py               Statements → Organize, including "Add to my budget"
-  settings_page.py          Statements → Settings
-  budget_pages.py           the Budget pages (Monthly, Annual, Net worth, …)
-  charts.py                 the charts on the Budget pages
-  theme.py                  page styling the config can't do
-  common.py                 settings helpers shared by the Statements pages
-
-statements/                 reading and cleaning bank CSVs
-  reader.py                 detects the bank, runs its handler, lays out the output CSV
-  handlers/                 one parser per bank (ally, amex, capital_one, chase, legacy)
-  categories.py             keyword → category matching
-  settings.py               loading and saving settings
-  default_settings.json     the starter settings
-
-budget/                     the budget database (no Streamlit, so it can run from a script)
-  db.py                     tables and shared helpers
-  load.py                   turns cleaned statements into budget transactions
-  reports.py                monthly/annual summaries, balances, net worth, subscriptions
-  sheet_import.py           reads the yearly budget spreadsheets
-
-cli/                        command-line tools (run from the project folder)
-  organize.py               python -m cli.organize
-  import_budget_sheet.py    python -m cli.import_budget_sheet
+app.py                  page setup and the menu
+ui/                     the screens
+  organize.py           Statements → Organize, including Add to my budget
+  budget_pages.py       the Budget pages
+  settings_page.py      Statements → Settings
+  charts.py, theme.py, common.py
+statements/             reading and cleaning bank CSVs
+  reader.py             detects the bank and lays out the output
+  handlers/             one parser per bank
+  categories.py         keyword → category matching
+  settings.py, default_settings.json
+budget/                 the budget database (no Streamlit)
+  db.py                 tables and shared helpers
+  load.py               cleaned statements → proposed budget rows, name matches
+  matching.py           finds rows already in the budget (duplicates, splits, combined)
+  reports.py            summaries, balances, net worth, subscriptions
+  sheet_import.py       reads the yearly budget spreadsheets
+cli/                    organize.py, import_budget_sheet.py
 ```
 
-Your own files stay in the project folder and are never committed: `budget.db`, `settings.json`,
+Your own files stay in this folder and are never committed: `budget.db`, `settings.json`,
 `input/`, `output/` and `data/`.
