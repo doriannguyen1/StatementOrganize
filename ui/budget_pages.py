@@ -131,6 +131,26 @@ def monthly_page():
     _with_db(_monthly)
 
 
+def _month_picker(options, default):
+    """Month dropdown with ◀ (earlier) and ▶ (later) buttons. options: newest first."""
+    key = "monthly_month"
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default
+
+    def step(delta):  # options run newest first, so earlier is further down the list
+        i = options.index(st.session_state[key]) + delta
+        if 0 <= i < len(options):
+            st.session_state[key] = options[i]
+
+    i = options.index(st.session_state[key])
+    prev_col, pick_col, next_col = st.columns([1, 10, 1], vertical_alignment="bottom")
+    prev_col.button("◀", key="month_prev", on_click=step, args=(1,), disabled=i == len(options) - 1,
+                    help="Previous month", use_container_width=True)
+    next_col.button("▶", key="month_next", on_click=step, args=(-1,), disabled=i == 0,
+                    help="Next month", use_container_width=True)
+    return pick_col.selectbox("Month", options, key=key, format_func=_month_label)
+
+
 def _monthly(conn):
     st.title("Monthly summary")
     months = br.transaction_months(conn)
@@ -139,8 +159,7 @@ def _monthly(conn):
     if not options:
         st.info("No transactions or plans yet.")
         return
-    default = options.index(months[0]) if months else 0
-    month = st.selectbox("Month", options, index=default, format_func=_month_label)
+    month = _month_picker(options, default=months[0] if months else options[0])
 
     s = br.monthly_summary(conn, month)
     t = s["totals"]
