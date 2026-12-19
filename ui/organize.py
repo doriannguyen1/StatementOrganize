@@ -272,10 +272,11 @@ def proposals_frame(proposals, conn):
     found by account name."""
     near = budget_load.flag_possible_duplicates(conn, proposals)
     splits = budget_load.flag_splits(conn, proposals)
+    combined = budget_load.flag_combined(conn, proposals)
     df = pd.DataFrame(proposals, columns=budget_load.PROPOSAL_COLS)
     df = df.sort_values(["file", "date"], kind="stable").reset_index(drop=True)
     df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.date
-    return df, near, splits
+    return df, near, splits, combined
 
 
 NEW_NAME = "➕ Add as new"
@@ -441,7 +442,7 @@ def render_budget(processed, settings):
     try:
         proposals, left_out = raw_proposals(processed, settings)
         remember = render_match_names(conn, proposals) if conn is not None else []
-        df, near, (split_ok, split_off) = proposals_frame(proposals, conn)
+        df, near, (split_ok, split_off), combined = proposals_frame(proposals, conn)
         if left_out:
             st.caption(f"Not included (older file format, can't be added automatically): {', '.join(left_out)}")
         if df.empty:
@@ -459,6 +460,10 @@ def render_budget(processed, settings):
             with st.expander(f"✅ {plural(len(split_ok), 'split charge adds', 'split charges add')} up "
                              "(already in your budget as parts, so set to Skip)"):
                 st.markdown("\n".join(f"- {p['date']} {p['description'][:40]}: {note}" for p, note in split_ok))
+        if combined:
+            with st.expander(f"✅ {plural(len(combined), 'set of charges is', 'sets of charges are')} one entry "
+                             "in your budget (set to Skip)"):
+                st.markdown("\n".join(f"- {note}" for _, note in combined))
         if split_off:
             st.warning(
                 f"**{plural(len(split_off), 'split charge doesn’t', 'split charges don’t')} add up.** "
