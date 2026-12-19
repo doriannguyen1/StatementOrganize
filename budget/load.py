@@ -286,6 +286,28 @@ def _similarity(a, b):
     return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
 
 
+def _exact_keys(conn, active):
+    """({id(proposal): import key}, set of those keys already in the budget),
+    keyed per file the same way saving does."""
+    exact_keys, by_file = {}, {}
+    for p in active:
+        by_file.setdefault(p["file"], []).append(p)
+    for group in by_file.values():
+        rows = [{"kind": p["import_as"].lower(), "date": p["date"],
+                 "amount_cents": budget_db.to_cents(p["amount"]),
+                 "description": str(p["description"] or "").strip(),
+                 "account": budget_db.clean_name(p["account"])} for p in group]
+        for p, key in zip(group, budget_db.make_import_keys(rows)):
+            exact_keys[id(p)] = key
+    present = set()
+    keys = list(exact_keys.values())
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        present.update(r[0] for r in conn.execute(
+            "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
+    return exact_keys, present
+
+
 def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
     """Mark rows that nearly match a transaction already in the budget.
 
@@ -308,23 +330,7 @@ def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
     if not active:
         return 0
 
-    # Exact matches, keyed per file the same way saving does.
-    exact_keys, by_file = {}, {}
-    for p in active:
-        by_file.setdefault(p["file"], []).append(p)
-    for group in by_file.values():
-        rows = [{"kind": p["import_as"].lower(), "date": p["date"],
-                 "amount_cents": budget_db.to_cents(p["amount"]),
-                 "description": str(p["description"] or "").strip(),
-                 "account": budget_db.clean_name(p["account"])} for p in group]
-        for p, key in zip(group, budget_db.make_import_keys(rows)):
-            exact_keys[id(p)] = key
-    present = set()
-    keys = list(exact_keys.values())
-    for i in range(0, len(keys), 500):
-        chunk = keys[i:i + 500]
-        present.update(r[0] for r in conn.execute(
-            "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
+    exact_keys, present = _exact_keys(conn, active)
 
     # Candidate budget transactions in the date window, minus exact matches.
     dates = sorted(p["date"] for p in active)
@@ -372,6 +378,89 @@ def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
                        f"${abs(c['amount_cents']) / 100:,.2f}{recorded}, already in your budget. "
                        "Change Add as if it's a different transaction")
     return flagged
+
+
+SPLIT_CATEGORY = "Fronting The Check"
+
+
+def _find_split(p, groups, used, days, adds_up):
+    """The closest unused group of budget rows for statement row p: one that adds
+    up to it (adds_up) or one with a Fronting The Check part that doesn't."""
+    cents = budget_db.to_cents(p["amount"])
+    account = budget_db.clean_name(p["account"]).upper()
+    day = date.fromisoformat(p["date"])
+    best = None
+    for key, rows in groups.items():
+        acct, d, desc = key
+        if acct != account or key in used:
+            continue
+        gap = abs((date.fromisoformat(d) - day).days)
+        if gap > days or _similarity(desc, p["description"]) < 0.8:
+            continue
+        total = sum(r["amount_cents"] for r in rows)
+        if adds_up:
+            ok = len(rows) >= 2 and total == cents
+        else:  # one charge as a single transaction is the usual duplicate checks' job
+            ok = total != cents and any(r["category"] == SPLIT_CATEGORY for r in rows)
+        if ok and (best is None or gap < best[0]):
+            best = (gap, key, rows, total)
+    return None if best is None else best[1:]
+
+
+def flag_splits(conn, proposals, days=NEAR_MATCH_DAYS):
+    """Check statement charges against splits already in the budget.
+
+    A split is one charge recorded as two or more expenses (e.g. your share in
+    Eating Out and the rest in Fronting The Check): same account and
+    description, same date, dated within `days` of the charge. If a split adds
+    up to the charge, the row is set to Skip as already in the budget. If a
+    group that includes a Fronting The Check part doesn't add up, the row is set
+    to Skip too (adding it would count the charge twice) and listed as off.
+
+    Run after flag_possible_duplicates. Modifies proposals in place; returns
+    (matched, off): lists of (proposal, note).
+    """
+    matched, off = [], []
+    if conn is None:
+        return matched, off
+    active = [p for p in proposals if p["import_as"] == "Expense" and p["date"] and p["amount"] is not None]
+    if not active:
+        return matched, off
+    dates = sorted(p["date"] for p in active)
+    lo = (date.fromisoformat(dates[0]) - timedelta(days=days)).isoformat()
+    hi = (date.fromisoformat(dates[-1]) + timedelta(days=days)).isoformat()
+    groups = {}
+    for r in conn.execute(
+            "SELECT t.id, t.date, t.amount_cents, t.description, UPPER(a.name) AS account, k.name AS category "
+            "FROM transactions t JOIN accounts a ON a.id = t.account_id "
+            "LEFT JOIN categories k ON k.id = t.category_id "
+            "WHERE t.kind = 'expense' AND t.date BETWEEN ? AND ?", (lo, hi)):
+        groups.setdefault((r["account"], r["date"], _norm(r["description"])), []).append(dict(r))
+    exact_keys, present = _exact_keys(conn, active)
+    active = [p for p in active if exact_keys[id(p)] not in present]
+    used = set()
+    for adds_up in (True, False):  # match splits that add up before calling any off
+        for p in active:
+            if p["import_as"] == "Skip":
+                continue
+            found = _find_split(p, groups, used, days, adds_up)
+            if found is None:
+                continue
+            key, rows, total = found
+            used.add(key)
+            cents = budget_db.to_cents(p["amount"])
+            parts = " + ".join(f"${r['amount_cents'] / 100:,.2f} {r['category'] or 'no category'}" for r in rows)
+            p["import_as"] = "Skip"
+            if adds_up:
+                note = f"split in your budget: {parts} = ${total / 100:,.2f}"
+                p["reason"] = note + ", matches this charge"
+                matched.append((p, note))
+            else:
+                note = (f"split doesn't add up: your budget has {parts} = ${total / 100:,.2f}, "
+                        f"the statement says ${cents / 100:,.2f} (off by ${(cents - total) / 100:,.2f})")
+                p["reason"] = note + ". Fix it on Transactions"
+                off.append((p, note))
+    return matched, off
 
 
 # ------------------------------------------------------------- name matches --
