@@ -33,10 +33,11 @@ class AllyHandler:
             date, amount, kind, description = row[0], row[2], row[3], row[4]
 
             if contains(kind, "Deposit"):
-                if any(contains(description, s) for s in ally["income_sources"]):
-                    section = "INCOME"
-                elif any(contains(description, s) for s in ally["transfer_in_sources"]):
+                # Transfers first: "Zelle payment from" is income, but from yourself it's a transfer.
+                if any(contains(description, s) for s in ally["transfer_in_sources"]):
                     section = "TRANSFER IN"
+                elif any(contains(description, s) for s in ally["income_sources"]):
+                    section = "INCOME"
                 else:
                     section = "OTHER"
             elif contains(kind, "Withdrawal"):

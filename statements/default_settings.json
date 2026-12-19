@@ -281,7 +281,7 @@
       ]
     },
     {
-      "name": "Misc.",
+      "name": "Misc Spend",
       "keywords": [
         "AMAZON MKTPL",
         "AMAZON RETA",
@@ -332,17 +332,33 @@
       "CAPITAL ONE SERV PAYROLL",
       "ATM Fee Reimbursement",
       "JP Morgan Chase PAYMENT~",
-      "FIDELITY INVESTM CLAIM REIM"
+      "FIDELITY INVESTM CLAIM REIM",
+      "APPLE CASH BANK XFER",
+      "Zelle payment from",
+      "SPLITWISE PAYMENT",
+      "APPLE CASH REFUND",
+      "VA DEPT TAXATION",
+      "IRS TREAS",
+      "eCheck Deposit",
+      "Transfer for REIMBURSEMENT"
     ],
     "expense_sources": [
       "VENMO PAYMENT",
       "BILT CARD HOUSING",
       "VENMO *",
-      "DOMINION ENERGY BILLPAY"
+      "DOMINION ENERGY BILLPAY",
+      "FAMILYMART",
+      "SEVEN BANK",
+      "APPLE CASH SENT MONEY",
+      "IRS USATAXPYMT",
+      "PAYPAL INST XFER",
+      "UBER"
     ],
     "transfer_in_sources": [
       "Overdraft Transfer from Savings Account",
-      "Internet transfer from Savings account"
+      "Internet transfer from Savings account",
+      "Requested transfer from Ally Invest",
+      "CAPITAL ONE TRANSFER"
     ],
     "transfer_out_sources": [
       "SCHWAB BROKERAGE MONEYLINK",
@@ -351,13 +367,36 @@
       "CAPITAL ONE CRCARDPMT",
       "AMEX EPAYMENT ACH PMT",
       "Internet transfer to Savings account",
-      "ADVS ED SERV PPD STUDNTLOAN",
+      "STUDNTLOAN",
       "CITI AUTOPAY PAYMENT",
       "Internet transfer from Savings account XXXXXX9263",
       "BILT CARD PMT",
-      "CHASE CREDIT CRD EPAY"
+      "CHASE CREDIT CRD EPAY",
+      "Requested transfer to ALLY BANK Savings",
+      "Requested transfer to Ally Invest",
+      "SCHWAB BANK TRANSFER"
     ],
     "income_rules": [
+      {
+        "keyword": "SPLITWISE",
+        "also_requires": "",
+        "category": "Reimbursements"
+      },
+      {
+        "keyword": "APPLE CASH REFUND",
+        "also_requires": "",
+        "category": "Reimbursements"
+      },
+      {
+        "keyword": "REIMBURSEMENT",
+        "also_requires": "",
+        "category": "Reimbursements"
+      },
+      {
+        "keyword": "APPLE CASH BANK XFER",
+        "also_requires": "",
+        "category": "Reimbursements"
+      },
       {
         "keyword": "CAPITAL ONE",
         "also_requires": "",
@@ -409,7 +448,7 @@
         "category": "Interest & Rewards"
       }
     ],
-    "income_default": "Misc",
+    "income_default": "Misc Income",
     "expense_rules": [
       {
         "keyword": "AUTOMATIC PAYMENT",
@@ -428,11 +467,6 @@
       },
       {
         "keyword": "BILT CARD HOUSING",
-        "also_requires": "",
-        "category": "Rent & Utilities"
-      },
-      {
-        "keyword": "Zelle payment",
         "also_requires": "",
         "category": "Rent & Utilities"
       },
@@ -459,7 +493,12 @@
       {
         "keyword": "IRS USATAXPYMT",
         "also_requires": "",
-        "category": "Misc."
+        "category": "Misc Spend"
+      },
+      {
+        "keyword": "UBER",
+        "also_requires": "",
+        "category": "Transportation"
       }
     ],
     "expense_default": ""
