@@ -13,7 +13,7 @@ class ChaseHandler:
     """Chase credit cards.
 
     Columns: Transaction Date, Post Date, Description, Category, Type, Amount, Memo
-    The card is identified by the last 4 digits in the file name (e.g. Chase0611_...).
+    The card is identified by the last 4 digits in the file name (e.g. Chase1234_...).
     """
 
     @staticmethod

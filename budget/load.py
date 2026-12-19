@@ -12,7 +12,7 @@ Rules (matching how the Budget 2026 sheet records things):
 * Ally INCOME -> Income into the Ally account, category = cleaned category.
 * Ally EXPENSES -> Expense from the Ally account.
 * Ally TRANSFER OUT / IN -> Transfer; the other account is guessed from the
-  description (TRANSFER_GUESSES), or left blank for the user to pick.
+  description (settings["transfer_guesses"]), or left blank for the user to pick.
 * Ally OTHER -> Skip (the user decides).
 * Old formats (c1_legacy, bilt) -> not offered (no reliable columns).
 """
@@ -30,24 +30,6 @@ CARD_FORMATS = {"chase", "c1_venture", "amex"}
 UNSUPPORTED_FORMATS = {"c1_legacy", "bilt"}
 PROPOSAL_COLS = ["import_as", "date", "amount", "description", "category", "account",
                  "to_account", "reason", "file"]
-
-# Description text (case-insensitive, first match wins) -> the other account of an
-# Ally transfer. An empty name means "can't tell, the user must pick".
-TRANSFER_GUESSES = [
-    ("Ally Invest", "Ally Invest"),
-    ("Savings", "Ally Savings"),
-    ("Zelle payment", "C1 Checking"),  # only Zelle to/from yourself is sorted as a transfer
-    ("CAPITAL ONE TRANSFER", "C1 Checking"),
-    ("SCHWAB BANK", "Schwab Indvidual"),
-    ("AMEX EPAYMENT", "Amex Gold"),
-    ("CAPITAL ONE CRCARDPMT", "C1 VentureX"),
-    ("BILT", "Bilt"),
-    ("SCHWAB BROKERAGE", "Schwab Indvidual"),
-    ("CHASE CREDIT CRD", ""),  # several Chase cards: the user picks which one
-    ("STUDNTLOAN", "Student Loans"),
-    ("CITI AUTOPAY", "Citibank Costco"),
-    ("WF Credit Card", "WF Signature"),
-]
 
 # How card refunds / statement credits are recorded. False: an Expense with a negative
 # amount, keeping the purchase's category. True: Income of the positive amount into the
@@ -69,9 +51,12 @@ def db_path():
     return Path(os.environ.get("BUDGET_DB") or budget_db.DB_PATH)
 
 
-def guess_transfer_account(description):
+def guess_transfer_account(description, guesses):
+    """The other account of an Ally transfer, from settings["transfer_guesses"]:
+    [description text, account] pairs, case-insensitive, first match wins. An
+    empty account means "can't tell, the user must pick"."""
     text = str(description or "").upper()
-    for keyword, account in TRANSFER_GUESSES:
+    for keyword, account in guesses:
         if keyword.upper() in text:
             return account
     return ""
@@ -137,14 +122,14 @@ def to_budget_rows(fmt, txns, settings, file=""):
             elif section == "TRANSFER OUT":
                 p["import_as"] = "Transfer"
                 p["category"] = ""
-                p["to_account"] = guess_transfer_account(description)
+                p["to_account"] = guess_transfer_account(description, settings.get("transfer_guesses", []))
                 p["reason"] = ("transfer out: check the To account" if p["to_account"]
                                else "transfer out: pick the To account")
             elif section == "TRANSFER IN":
                 p["import_as"] = "Transfer"
                 p["category"] = ""
                 p["to_account"] = p["account"]
-                p["account"] = guess_transfer_account(description)
+                p["account"] = guess_transfer_account(description, settings.get("transfer_guesses", []))
                 p["reason"] = ("transfer in: check the From account" if p["account"]
                                else "transfer in: pick the From account (Account column)")
             else:

@@ -7,7 +7,7 @@ come from keywords you choose, and the Budget pages show where your money went.
 Everything runs on your own computer. Nothing is uploaded anywhere.
 
 **Supported:** Chase (the card is identified by the last 4 digits in the file name, e.g.
-`Chase0611_Activity.csv`), Capital One (`transaction_download.csv`), American Express
+`Chase1234_Activity.csv`), Capital One (`transaction_download.csv`), American Express
 (`activity.csv`) and Ally Bank checking. Older Capital One and Bilt exports can be cleaned but not
 added to the budget. The bank is recognized from the file's columns; if it guesses wrong, pick it
 from the dropdown.

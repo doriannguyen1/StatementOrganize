@@ -109,7 +109,7 @@ def save_category_list(settings, edited):
 
 def cards_tab(settings):
     st.subheader("Card names by last 4 digits")
-    st.caption("For Chase, the last 4 digits come from the file name (e.g. `Chase0611_Activity.csv`). "
+    st.caption("For Chase, the last 4 digits come from the file name (e.g. `Chase1234_Activity.csv`). "
                "For Capital One, from the Card No. column.")
     cards = pd.DataFrame({"Last 4 digits": list(settings["cards_by_last4"].keys()),
                           "Card name": list(settings["cards_by_last4"].values())})

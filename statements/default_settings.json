@@ -3,503 +3,144 @@
   "categories": [
     {
       "name": "Groceries",
-      "keywords": [
-        "WEGMANS",
-        "TRADER JOE",
-        "H MART",
-        "WHOLE FOODS",
-        "WHOLEFDS",
-        "MARUFUJI",
-        "BODOS BAGELS",
-        "COSTCO WHSE",
-        "PAYPAL *COOKUNITYIN",
-        "SQ *ROAMING STONE"
-      ]
+      "keywords": ["TRADER JOE", "WHOLE FOODS", "WHOLEFDS", "KROGER", "SAFEWAY", "ALDI", "PUBLIX", "COSTCO WHSE", "INSTACART"]
     },
     {
       "name": "Transportation",
-      "keywords": [
-        "UBER",
-        "LYFT",
-        "TAXI",
-        "PARKING",
-        "MARTA",
-        "MBTA",
-        "E Z PASS",
-        "EZPASSVA",
-        "NYCT PAYGO",
-        "SAFEWAY FUEL",
-        "COSTCO GAS",
-        "EXXONMOBIL",
-        "OURISMAN",
-        "LIMOUSINE WEB",
-        "VENTRA MOBILE",
-        "METRO",
-        "7-ELEVEN",
-        "VIRGINATLAI"
-      ]
+      "keywords": ["UBER", "LYFT", "TAXI", "PARKING", "TRANSIT", "E Z PASS", "SHELL OIL", "EXXONMOBIL", "CHEVRON", "COSTCO GAS"]
     },
     {
       "name": "Annual Fees & Memberships",
-      "keywords": [
-        "ANNUAL MEMBERSHIP FEE",
-        "MEMBERSHIP FEE",
-        "MEMBER FEE",
-        "ANNUAL FEE"
-      ]
+      "keywords": ["ANNUAL MEMBERSHIP FEE", "MEMBERSHIP FEE", "MEMBER FEE", "ANNUAL FEE"]
     },
     {
       "name": "Personal Care",
-      "keywords": [
-        "HAIR STORY",
-        "BARBER",
-        "HAIRCUT",
-        "SEPHORA",
-        "BEAUTY"
-      ]
+      "keywords": ["BARBER", "HAIRCUT", "SALON", "SEPHORA", "ULTA"]
     },
     {
       "name": "Healthcare",
-      "keywords": [
-        "PHARMACY",
-        "BE WELL PHARM",
-        "CVS/PHARMACY",
-        "QUESTHEALTH",
-        "MED*VHC",
-        "ENDOCRINOLOG"
-      ]
+      "keywords": ["PHARMACY", "CVS/PHARMACY", "WALGREENS", "DENTAL", "MEDICAL"]
     },
     {
       "name": "Subscriptions",
-      "keywords": [
-        "GOOGLE *YouTube",
-        "APPLE.COM/BILL",
-        "AMAZON PRIME",
-        "SPOTIFY",
-        "NETFLIX",
-        "CRUNCHYROLL",
-        "ANTHROPIC"
-      ]
-    },
-    {
-      "name": "Gaming/TCG",
-      "keywords": [
-        "DISCORD",
-        "RIOT GAMES",
-        "BESTBUY",
-        "SP GAMING GIANT",
-        "SENPAI'S CORNER"
-      ]
-    },
-    {
-      "name": "Pookie Purchase",
-      "keywords": [
-        "ETSY",
-        "UPS",
-        "EDENFANTASYS",
-        "SARANG SOCIETY",
-        "ALLIANZ EVENT",
-        "STUBHUB",
-        "USPS",
-        "TARGET"
-      ]
+      "keywords": ["GOOGLE *YouTube", "APPLE.COM/BILL", "AMAZON PRIME", "SPOTIFY", "NETFLIX", "HULU", "DISNEY PLUS"]
     },
     {
       "name": "Clothing",
-      "keywords": [
-        "UNIQLO",
-        "REI",
-        "BLOOMINGDALES",
-        "URBAN OUTFITTERS",
-        "Muji",
-        "MARSHALLS",
-        "ALLEN EDMONDS",
-        "KINOKUNIYA",
-        "RAG-O-RAMA"
-      ]
-    },
-    {
-      "name": "Anime + Kpop",
-      "keywords": [
-        "KINOKUNIYA",
-        "GOODWILL",
-        "BARNES & NOBLE"
-      ]
-    },
-    {
-      "name": "Rocks",
-      "keywords": [
-        "PAYPAL *AMEROSE",
-        "PAYPAL *MINERSKING"
-      ]
+      "keywords": ["UNIQLO", "REI", "NORDSTROM", "MARSHALLS", "TJ MAXX", "OLD NAVY", "GAP"]
     },
     {
       "name": "Fun",
-      "keywords": [
-        "FANDANGO",
-        "eBay",
-        "BUC-EE'S",
-        "TM *YOASOBI",
-        "TM *TIFFANY",
-        "TM *DOLLHOUSE",
-        "SHORT PUMP"
-      ]
+      "keywords": ["FANDANGO", "AMC", "TICKETMASTER", "STUBHUB", "STEAM", "eBay"]
     },
     {
       "name": "Travel",
-      "keywords": [
-        "COT*HTL",
-        "SEATS.AERO",
-        "BESTBUS",
-        "DCA FOOD",
-        "ART INST",
-        "POP MART",
-        "ROSCOES TAVERN",
-        "TST* DORIAN",
-        "PHOTOBOOTH",
-        "DOG HAUS",
-        "EXPEDIA",
-        "FRONTIER",
-        "UNITED",
-        "PRINCE HOTELS",
-        "CANDEO",
-        "HINOMARUJIDOSHIYA",
-        "FAMILYMART",
-        "SEVEN-ELEVEN",
-        "GINZA",
-        "BOOKOFF",
-        "TAKASHIMAYA",
-        "MOFUSAND",
-        "DAISO",
-        "SHIBUYA LOFT",
-        "MUJIRUSHIRYOHIN",
-        "D DONQUIJOTE",
-        "KIDDYLAND",
-        "HANDS SHINJUKU",
-        "MS AKIHABARA",
-        "MOBILE SUICA",
-        "TRANSATEL",
-        "JRC SMART",
-        "MATSUMOTOKIYOSHI",
-        "PARCO",
-        "DAIMARU",
-        "LALAPORT",
-        "KYOTO",
-        "SHINSAIBASHI",
-        "KOREAN AIR",
-        "OSAKA HARUKAS",
-        "HEP FIVE",
-        "CRYSTAL WORLD",
-        "MOMOTARO JEANS",
-        "SAKAI DENSKO",
-        "GS25",
-        "MYONGDONG",
-        "STARFIELD COEX",
-        "SHINSEGAE DUTY"
-      ]
+      "keywords": ["EXPEDIA", "AIRBNB", "MARRIOTT", "HILTON", "HOTEL", "UNITED", "DELTA", "AMERICAN AIR", "SOUTHWEST"]
     },
     {
       "name": "Fitness",
-      "keywords": [
-        "SPORTROCK",
-        "PureGym"
-      ]
+      "keywords": ["PLANET FITNESS", "GYM", "CLIMBING"]
     },
     {
       "name": "Rent & Utilities",
-      "keywords": [
-        "STATE FARM INSURANCE"
-      ]
+      "keywords": ["ELECTRIC", "ENERGY", "WATER", "INTERNET", "COMCAST", "VERIZON", "INSURANCE"]
     },
     {
       "name": "Home",
-      "keywords": [
-        "IKEA",
-        "THUMA",
-        "HOME DEPOT",
-        "CONTAINER STORE",
-        "LOWES"
-      ]
+      "keywords": ["IKEA", "HOME DEPOT", "LOWES", "TARGET", "CONTAINER STORE"]
     },
     {
       "name": "Eating Out",
-      "keywords": [
-        "UMAI RAMEN",
-        "TST*",
-        "JMT KITCHEN",
-        "ARMK CAPITAL",
-        "RAMEN AND RICE",
-        "CAPITAL ONE",
-        "CAFE",
-        "DUNKIN",
-        "TACO BELL",
-        "TACO ZOCALO",
-        "CHICK-FIL-A",
-        "CHINA WOK",
-        "FLOUR BAKERY",
-        "POTLUCK CAFE",
-        "MOLLY TEA",
-        "FELIPES TAQUERIA",
-        "SQ *",
-        "HEYTEA",
-        "BON TEA",
-        "SULMONA RESTAURANT",
-        "SNACK*",
-        "YUME GA ARUKA",
-        "NEVER ON SUNDAY",
-        "PERI PERI GRILL",
-        "GOHAN",
-        "CITY WINERY",
-        "ARDEN'S GARDEN",
-        "Sunday",
-        "THAI PAPAYA",
-        "TOUS LES JOURS",
-        "STARBUCKS",
-        "CORA COFFEE",
-        "YAKITORIYA",
-        "WAGYUYAKINIKU",
-        "COSTCO",
-        "BRESCA",
-        "VITGOEL",
-        "BIRDS EYE THAI",
-        "BREEZE BAKERY",
-        "POKI DC",
-        "COFFEE",
-        "JINZU",
-        "TORITOSHI",
-        "JR EAST",
-        "COCOICHIBANYA",
-        "KATSUGYUSANJO",
-        "SHIBUYA",
-        "WENDY'S",
-        "DAIKOKU",
-        "BOOKOFF",
-        "HAMTON SOCIAL",
-        "BRONSON BIER",
-        "SHACK",
-        "Hair of the Dog"
-      ]
+      "keywords": ["TST*", "SQ *", "RESTAURANT", "CAFE", "COFFEE", "STARBUCKS", "DUNKIN", "CHIPOTLE", "CHICK-FIL-A", "MCDONALD", "DOORDASH", "GRUBHUB"]
     },
     {
       "name": "Misc Spend",
-      "keywords": [
-        "AMAZON MKTPL",
-        "AMAZON RETA",
-        "Amazon",
-        "TELECHARGE",
-        "FREETAXUSA",
-        "CAPITAL ONE CENTER",
-        "WEB ANGELIKA",
-        "GEORGIA TECH",
-        "DEPARTMENT MOTOR",
-        "GlobalE",
-        "WALMART",
-        "PARCHMENT",
-        "WM ",
-        "Wedding Gift",
-        "IRS",
-        "WALGREENS",
-        "DISCORD"
-      ]
+      "keywords": ["AMAZON MKTPL", "AMAZON RETA", "Amazon", "WALMART", "WM "]
     },
     {
       "name": "Fronting The Check",
-      "keywords": [
-        "Fronting The Check"
-      ]
+      "keywords": ["Fronting The Check"]
     }
   ],
   "account_names": {
     "chase": "Chase",
-    "c1_venture": "C1 VentureX",
-    "amex": "Amex Gold",
+    "c1_venture": "Capital One",
+    "amex": "Amex",
     "ally": "Ally Checking"
   },
-  "cards_by_last4": {
-    "0611": "Chase Sapphire Reserve",
-    "3676": "Chase Freedom Unlimited",
-    "8495": "Chase Sapphire Preferred",
-    "9243": "Chase Freedom Flex",
-    "0809": "Chase United Explorer"
-  },
+  "cards_by_last4": {},
+  "transfer_guesses": [
+    ["Ally Invest", "Ally Invest"],
+    ["Savings", "Ally Savings"],
+    ["CHASE CREDIT CRD", ""],
+    ["AMEX EPAYMENT", "Amex"],
+    ["CAPITAL ONE CRCARDPMT", "Capital One"],
+    ["CITI AUTOPAY", "Citi"],
+    ["WF Credit Card", "Wells Fargo"],
+    ["STUDNTLOAN", "Student Loans"]
+  ],
   "ally": {
     "income_sources": [
-      "VENMO CASHOUT",
-      "CAPITAL ONE SERV REG.SALARY",
-      "MSPBNA ACH TRNSFR",
-      "PAYPAL TRANSFER",
+      "PAYROLL",
+      "DIR DEP",
       "Interest Paid",
-      "CAPITAL ONE SERV PAYROLL",
       "ATM Fee Reimbursement",
-      "JP Morgan Chase PAYMENT~",
-      "FIDELITY INVESTM CLAIM REIM",
+      "VENMO CASHOUT",
+      "PAYPAL TRANSFER",
       "APPLE CASH BANK XFER",
+      "APPLE CASH REFUND",
       "Zelle payment from",
       "SPLITWISE PAYMENT",
-      "APPLE CASH REFUND",
-      "VA DEPT TAXATION",
       "IRS TREAS",
       "eCheck Deposit",
-      "Transfer for REIMBURSEMENT"
+      "REIMBURSEMENT"
     ],
     "expense_sources": [
       "VENMO PAYMENT",
-      "BILT CARD HOUSING",
       "VENMO *",
-      "DOMINION ENERGY BILLPAY",
-      "FAMILYMART",
-      "SEVEN BANK",
       "APPLE CASH SENT MONEY",
       "IRS USATAXPYMT",
       "PAYPAL INST XFER",
+      "BILLPAY",
       "UBER"
     ],
     "transfer_in_sources": [
       "Overdraft Transfer from Savings Account",
       "Internet transfer from Savings account",
-      "Requested transfer from Ally Invest",
-      "CAPITAL ONE TRANSFER"
+      "Requested transfer from Ally Invest"
     ],
     "transfer_out_sources": [
-      "SCHWAB BROKERAGE MONEYLINK",
       "CHASE CREDIT CRD AUTOPAY",
-      "WF Credit Card AUTO PAY",
+      "CHASE CREDIT CRD EPAY",
       "CAPITAL ONE CRCARDPMT",
       "AMEX EPAYMENT ACH PMT",
-      "Internet transfer to Savings account",
-      "STUDNTLOAN",
       "CITI AUTOPAY PAYMENT",
-      "Internet transfer from Savings account XXXXXX9263",
-      "BILT CARD PMT",
-      "CHASE CREDIT CRD EPAY",
+      "WF Credit Card AUTO PAY",
+      "STUDNTLOAN",
+      "Internet transfer to Savings account",
       "Requested transfer to ALLY BANK Savings",
-      "Requested transfer to Ally Invest",
-      "SCHWAB BANK TRANSFER"
+      "Requested transfer to Ally Invest"
     ],
     "income_rules": [
-      {
-        "keyword": "SPLITWISE",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "APPLE CASH REFUND",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "REIMBURSEMENT",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "APPLE CASH BANK XFER",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "CAPITAL ONE",
-        "also_requires": "",
-        "category": "Paycheck"
-      },
-      {
-        "keyword": "MSPBNA",
-        "also_requires": "",
-        "category": "Paycheck"
-      },
-      {
-        "keyword": "FIDELITY INVESTM",
-        "also_requires": "",
-        "category": "Paycheck"
-      },
-      {
-        "keyword": "PAYPAL",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "VENMO",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "Zelle",
-        "also_requires": "",
-        "category": "Reimbursements"
-      },
-      {
-        "keyword": "Interest",
-        "also_requires": "",
-        "category": "Interest & Rewards"
-      },
-      {
-        "keyword": "ATM Fee",
-        "also_requires": "",
-        "category": "Interest & Rewards"
-      },
-      {
-        "keyword": "REWARD",
-        "also_requires": "",
-        "category": "Interest & Rewards"
-      },
-      {
-        "keyword": "CREDIT",
-        "also_requires": "",
-        "category": "Interest & Rewards"
-      }
+      {"keyword": "PAYROLL", "also_requires": "", "category": "Paycheck"},
+      {"keyword": "DIR DEP", "also_requires": "", "category": "Paycheck"},
+      {"keyword": "SPLITWISE", "also_requires": "", "category": "Reimbursements"},
+      {"keyword": "REIMBURSEMENT", "also_requires": "", "category": "Reimbursements"},
+      {"keyword": "APPLE CASH", "also_requires": "", "category": "Reimbursements"},
+      {"keyword": "PAYPAL", "also_requires": "", "category": "Reimbursements"},
+      {"keyword": "VENMO", "also_requires": "", "category": "Reimbursements"},
+      {"keyword": "Zelle", "also_requires": "", "category": "Reimbursements"},
+      {"keyword": "Interest", "also_requires": "", "category": "Interest & Rewards"},
+      {"keyword": "ATM Fee", "also_requires": "", "category": "Interest & Rewards"},
+      {"keyword": "REWARD", "also_requires": "", "category": "Interest & Rewards"},
+      {"keyword": "CREDIT", "also_requires": "", "category": "Interest & Rewards"}
     ],
     "income_default": "Misc Income",
     "expense_rules": [
-      {
-        "keyword": "AUTOMATIC PAYMENT",
-        "also_requires": "THANK YOU",
-        "category": "Ally Checking"
-      },
-      {
-        "keyword": "DOMINION ENERGY",
-        "also_requires": "",
-        "category": "Rent & Utilities"
-      },
-      {
-        "keyword": "BILLPAY",
-        "also_requires": "",
-        "category": "Rent & Utilities"
-      },
-      {
-        "keyword": "BILT CARD HOUSING",
-        "also_requires": "",
-        "category": "Rent & Utilities"
-      },
-      {
-        "keyword": "FAMILYMART",
-        "also_requires": "",
-        "category": "Travel"
-      },
-      {
-        "keyword": "SEVEN BANK",
-        "also_requires": "",
-        "category": "Travel"
-      },
-      {
-        "keyword": "VENMO *TANYA MEKA",
-        "also_requires": "",
-        "category": "Pookie Purchase"
-      },
-      {
-        "keyword": "APPLE CASH SENT MONEY",
-        "also_requires": "",
-        "category": "Fun"
-      },
-      {
-        "keyword": "IRS USATAXPYMT",
-        "also_requires": "",
-        "category": "Misc Spend"
-      },
-      {
-        "keyword": "UBER",
-        "also_requires": "",
-        "category": "Transportation"
-      }
+      {"keyword": "AUTOMATIC PAYMENT", "also_requires": "THANK YOU", "category": "Ally Checking"},
+      {"keyword": "BILLPAY", "also_requires": "", "category": "Rent & Utilities"},
+      {"keyword": "IRS USATAXPYMT", "also_requires": "", "category": "Misc Spend"},
+      {"keyword": "UBER", "also_requires": "", "category": "Transportation"}
     ],
     "expense_default": ""
   }
