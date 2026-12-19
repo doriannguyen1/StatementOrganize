@@ -22,6 +22,7 @@ import re
 
 import pandas as pd
 
+from budget import db as bdb
 from budget.db import (TXN_KINDS, clean_name, month_bounds, to_iso_date)
 
 MONTH_LABELS = [calendar.month_abbr[m] for m in range(1, 13)]  # Jan..Dec
@@ -201,7 +202,19 @@ def account_balances(conn, month):
 
 
 def checked_accounts(conn, month):
-    """Ids of the accounts marked as checked for 'YYYY-MM'."""
+    """Ids of the accounts marked as checked for 'YYYY-MM'.
+
+    A check is cleared once a transaction for that account (either side of a
+    transfer) is added after it, dated in that month or earlier: the balance
+    that was checked has changed.
+    """
+    with conn:
+        conn.execute(
+            "DELETE FROM account_checks WHERE month = ? AND EXISTS ("
+            "  SELECT 1 FROM transactions t"
+            "  WHERE (t.account_id = account_checks.account_id OR t.to_account_id = account_checks.account_id)"
+            "    AND substr(t.date, 1, 7) <= account_checks.month"
+            "    AND t.created_at > account_checks.checked_at)", (month,))
     return {r[0] for r in conn.execute(
         "SELECT account_id FROM account_checks WHERE month = ?", (month,))}
 
@@ -454,6 +467,8 @@ def save_transaction_changes(conn, updates, delete_ids=()):
                 "category_id = ?, account_id = ?, to_account_id = ?, notes = ? WHERE id = ?",
                 (v["kind"], v["date"], v["amount_cents"], v["description"], v["category_id"],
                  v["account_id"], v["to_account_id"], v["notes"], txn_id))
+        delete_ids = list(delete_ids)
+        bdb.remember_deleted(conn, delete_ids)
         for txn_id in delete_ids:
             conn.execute("DELETE FROM transactions WHERE id = ?", (int(txn_id),))
     return len(resolved), len(list(delete_ids))
