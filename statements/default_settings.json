@@ -40,15 +40,45 @@
       ]
     },
     {
-      "name": "Healthcare",
+      "name": "Annual Fees & Memberships",
+      "keywords": [
+        "ANNUAL MEMBERSHIP FEE",
+        "MEMBERSHIP FEE",
+        "MEMBER FEE",
+        "ANNUAL FEE"
+      ]
+    },
+    {
+      "name": "Personal Care",
       "keywords": [
         "HAIR STORY",
+        "BARBER",
+        "HAIRCUT",
+        "SEPHORA",
+        "BEAUTY"
+      ]
+    },
+    {
+      "name": "Healthcare",
+      "keywords": [
         "PHARMACY",
         "BE WELL PHARM",
         "CVS/PHARMACY",
         "QUESTHEALTH",
         "MED*VHC",
         "ENDOCRINOLOG"
+      ]
+    },
+    {
+      "name": "Subscriptions",
+      "keywords": [
+        "GOOGLE *YouTube",
+        "APPLE.COM/BILL",
+        "AMAZON PRIME",
+        "SPOTIFY",
+        "NETFLIX",
+        "CRUNCHYROLL",
+        "ANTHROPIC"
       ]
     },
     {
@@ -85,46 +115,7 @@
         "MARSHALLS",
         "ALLEN EDMONDS",
         "KINOKUNIYA",
-        "RAG-O-RAMA",
-        "SEPHORA"
-      ]
-    },
-    {
-      "name": "JPN2026",
-      "keywords": [
-        "FAMILYMART",
-        "SEVEN-ELEVEN",
-        "GINZA",
-        "BOOKOFF",
-        "TAKASHIMAYA",
-        "MOFUSAND",
-        "DAISO",
-        "SHIBUYA LOFT",
-        "MUJIRUSHIRYOHIN",
-        "D DONQUIJOTE",
-        "KIDDYLAND",
-        "HANDS SHINJUKU",
-        "MS AKIHABARA",
-        "MOBILE SUICA",
-        "TRANSATEL",
-        "JRC SMART",
-        "COT*HTL",
-        "MATSUMOTOKIYOSHI",
-        "PARCO",
-        "DAIMARU",
-        "LALAPORT",
-        "KYOTO",
-        "SHINSAIBASHI",
-        "KOREAN AIR",
-        "OSAKA HARUKAS",
-        "HEP FIVE",
-        "CRYSTAL WORLD",
-        "MOMOTARO JEANS",
-        "SAKAI DENSKO",
-        "GS25",
-        "MYONGDONG",
-        "STARFIELD COEX",
-        "SHINSEGAE DUTY"
+        "RAG-O-RAMA"
       ]
     },
     {
@@ -155,7 +146,7 @@
       ]
     },
     {
-      "name": "Vacation",
+      "name": "Travel",
       "keywords": [
         "COT*HTL",
         "SEATS.AERO",
@@ -172,7 +163,39 @@
         "UNITED",
         "PRINCE HOTELS",
         "CANDEO",
-        "HINOMARUJIDOSHIYA"
+        "HINOMARUJIDOSHIYA",
+        "FAMILYMART",
+        "SEVEN-ELEVEN",
+        "GINZA",
+        "BOOKOFF",
+        "TAKASHIMAYA",
+        "MOFUSAND",
+        "DAISO",
+        "SHIBUYA LOFT",
+        "MUJIRUSHIRYOHIN",
+        "D DONQUIJOTE",
+        "KIDDYLAND",
+        "HANDS SHINJUKU",
+        "MS AKIHABARA",
+        "MOBILE SUICA",
+        "TRANSATEL",
+        "JRC SMART",
+        "MATSUMOTOKIYOSHI",
+        "PARCO",
+        "DAIMARU",
+        "LALAPORT",
+        "KYOTO",
+        "SHINSAIBASHI",
+        "KOREAN AIR",
+        "OSAKA HARUKAS",
+        "HEP FIVE",
+        "CRYSTAL WORLD",
+        "MOMOTARO JEANS",
+        "SAKAI DENSKO",
+        "GS25",
+        "MYONGDONG",
+        "STARFIELD COEX",
+        "SHINSEGAE DUTY"
       ]
     },
     {
@@ -183,11 +206,19 @@
       ]
     },
     {
-      "name": "Housing",
+      "name": "Rent & Utilities",
+      "keywords": [
+        "STATE FARM INSURANCE"
+      ]
+    },
+    {
+      "name": "Home",
       "keywords": [
         "IKEA",
-        "STATE FARM INSURANCE",
-        "THUMA"
+        "THUMA",
+        "HOME DEPOT",
+        "CONTAINER STORE",
+        "LOWES"
       ]
     },
     {
@@ -252,10 +283,7 @@
     {
       "name": "Misc.",
       "keywords": [
-        "GOOGLE *YouTube",
-        "APPLE.COM/BILL",
         "AMAZON MKTPL",
-        "AMAZON PRIME",
         "AMAZON RETA",
         "Amazon",
         "TELECHARGE",
@@ -267,7 +295,6 @@
         "GlobalE",
         "WALMART",
         "PARCHMENT",
-        "SPOTIFY",
         "WM ",
         "Wedding Gift",
         "IRS",
@@ -334,32 +361,52 @@
       {
         "keyword": "CAPITAL ONE",
         "also_requires": "",
-        "category": "Capital One"
+        "category": "Paycheck"
       },
       {
         "keyword": "MSPBNA",
         "also_requires": "",
-        "category": "Capital One"
+        "category": "Paycheck"
       },
       {
         "keyword": "FIDELITY INVESTM",
         "also_requires": "",
-        "category": "Capital One"
+        "category": "Paycheck"
       },
       {
         "keyword": "PAYPAL",
         "also_requires": "",
-        "category": "PayPal"
+        "category": "Reimbursements"
       },
       {
         "keyword": "VENMO",
         "also_requires": "",
-        "category": "Venmo"
+        "category": "Reimbursements"
       },
       {
         "keyword": "Zelle",
         "also_requires": "",
-        "category": "Zelle"
+        "category": "Reimbursements"
+      },
+      {
+        "keyword": "Interest",
+        "also_requires": "",
+        "category": "Interest & Rewards"
+      },
+      {
+        "keyword": "ATM Fee",
+        "also_requires": "",
+        "category": "Interest & Rewards"
+      },
+      {
+        "keyword": "REWARD",
+        "also_requires": "",
+        "category": "Interest & Rewards"
+      },
+      {
+        "keyword": "CREDIT",
+        "also_requires": "",
+        "category": "Interest & Rewards"
       }
     ],
     "income_default": "Misc",
@@ -372,32 +419,32 @@
       {
         "keyword": "DOMINION ENERGY",
         "also_requires": "",
-        "category": "Housing"
+        "category": "Rent & Utilities"
       },
       {
         "keyword": "BILLPAY",
         "also_requires": "",
-        "category": "Housing"
+        "category": "Rent & Utilities"
       },
       {
         "keyword": "BILT CARD HOUSING",
         "also_requires": "",
-        "category": "Housing"
+        "category": "Rent & Utilities"
       },
       {
         "keyword": "Zelle payment",
         "also_requires": "",
-        "category": "Housing"
+        "category": "Rent & Utilities"
       },
       {
         "keyword": "FAMILYMART",
         "also_requires": "",
-        "category": "JPN2026"
+        "category": "Travel"
       },
       {
         "keyword": "SEVEN BANK",
         "also_requires": "",
-        "category": "JPN2026"
+        "category": "Travel"
       },
       {
         "keyword": "VENMO *TANYA MEKA",
