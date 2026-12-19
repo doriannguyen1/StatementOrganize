@@ -12,6 +12,7 @@ import streamlit as st
 
 from ui import charts as bc
 from budget import db as bdb
+from budget import load as bload
 from budget import reports as br
 
 BUDGET_DB_PATH = os.environ.get("BUDGET_DB", str(bdb.DB_PATH))
@@ -108,6 +109,12 @@ def _monthly(conn):
 
     s = br.monthly_summary(conn, month)
     t = s["totals"]
+    # Leave out categories with nothing this month: no spending and no budget.
+    ex = s["expenses"]
+    s["expenses"] = ex[(ex["spent_cents"] != 0) | (ex["budgeted_cents"] != 0)
+                       | (ex["rollover_cents"].fillna(0) != 0)].reset_index(drop=True)
+    inc = s["income"]
+    s["income"] = inc[(inc["actual_cents"] != 0) | (inc["planned_cents"] != 0)].reset_index(drop=True)
 
     c1, c2, c3 = st.columns(3)
     # Compare like with like: the headline only counts some categories, so does its plan.
@@ -254,6 +261,9 @@ def _annual(conn):
         return
     year = st.selectbox("Year", years)
     a = br.annual_summary(conn, year)
+    # Leave out categories with nothing all year.
+    for k in ("income", "expenses"):
+        a[k] = a[k][a[k][br.MONTH_LABELS].ne(0).any(axis=1)].reset_index(drop=True)
     money_cols = {c: MONEY for c in br.MONTH_LABELS + ["Total", "Average"]}
     money_cols["Average"] = st.column_config.NumberColumn("Monthly average", format="dollar")
 
@@ -496,13 +506,62 @@ def plan_page():
 
 def _plan(conn):
     st.title("Plan & setup")
-    tabs = st.tabs(["Monthly plan", "Categories", "Accounts"])
+    tabs = st.tabs(["Monthly plan", "Categories", "Accounts", "Name matches"])
     with tabs[0]:
         _plan_tab(conn)
     with tabs[1]:
         _categories_tab(conn)
     with tabs[2]:
         _accounts_tab(conn)
+    with tabs[3]:
+        _name_matches_tab(conn)
+
+
+MATCH_KIND_LABELS = {"account": "Account", "expense": "Spending category", "income": "Income category"}
+
+
+def _name_matches_tab(conn):
+    st.caption("When you add statements, names your budget doesn't have (an old card, a category "
+               "named differently) are matched to budget names, and the matches are remembered "
+               "here. Change where one goes, or delete a row to forget it.")
+    rows = bload.list_name_matches(conn)
+    if not rows:
+        st.info("No saved matches yet. They're made in **Match names** when you add statements "
+                "on **Statements → Organize**.")
+        return
+    names = {"account": [a["name"] for a in bdb.list_accounts(conn)],
+             "expense": [c["name"] for c in bdb.list_categories(conn, "expense")],
+             "income": [c["name"] for c in bdb.list_categories(conn, "income")]}
+    view = pd.DataFrame({
+        "kind": [r["kind"] for r in rows],
+        "Type": [MATCH_KIND_LABELS[r["kind"]] for r in rows],
+        "From": [r["from_name"] for r in rows],
+        "To": [r["to_name"] for r in rows],
+    })
+    options = sorted({n for group in names.values() for n in group} | set(view["To"]), key=str.upper)
+    edited = st.data_editor(
+        view, key=f"name_matches_{st.session_state.get('match_v', 0)}", hide_index=True,
+        num_rows="delete", disabled=["Type", "From"], column_order=["Type", "From", "To"],
+        column_config={
+            "From": st.column_config.TextColumn("Name in statements"),
+            "To": st.column_config.SelectboxColumn("Added to the budget as", options=options,
+                                                   required=True),
+        })
+    gone = [(k, f) for k, f in zip(view["kind"], view["From"])
+            if not ((edited["kind"] == k) & (edited["From"] == f)).any()]
+    changed = [(k, f, t) for k, f, t in zip(edited["kind"], edited["From"], edited["To"])
+               if not ((view["kind"] == k) & (view["From"] == f) & (view["To"] == t)).any()]
+    wrong = [f"{f} → {t}" for k, f, t in changed if t not in names[k]]
+    if wrong:
+        st.warning("Pick a name of the same type (an account for an account, and so on): "
+                   + ", ".join(wrong))
+    if st.button("Save matches", type="primary", key="matches_save",
+                 disabled=not (gone or changed) or bool(wrong)):
+        bload.delete_name_matches(conn, gone)
+        bload.save_name_matches(conn, changed)
+        _flash("Name matches saved.")
+        _bump("match_v")
+        st.rerun()
 
 
 def _plan_tab(conn):
@@ -556,6 +615,17 @@ def _plan_tab(conn):
         st.rerun()
 
 
+def _hidden_filter(view, key, noun):
+    """A Show hidden toggle above a Plan & setup table: hidden rows are left out
+    unless it's on. Saving only updates or adds rows, so leaving rows out is safe."""
+    hidden = int(view["Hidden"].sum())
+    if not hidden:
+        return view
+    show = st.toggle(f"Show hidden {noun} ({hidden})", key=f"{key}_show_hidden",
+                     help=f"Hidden {noun} stay in your history; turn this on to see or unhide them.")
+    return view if show else view[~view["Hidden"]]
+
+
 def _categories_tab(conn):
     st.caption("Rename a category by editing its name: its history comes along. Add one in the "
                "empty row at the bottom. Instead of deleting, tick **Hidden**.")
@@ -571,9 +641,10 @@ def _categories_tab(conn):
         "Count in monthly total": df["in_monthly_total"].astype(bool),
         "Hidden": df["archived"].astype(bool),
     })
+    view = _hidden_filter(view, "cats", "categories")
     version = st.session_state.get("cat_v", 0)
     edited = st.data_editor(
-        view, key=f"budget_cats_{version}", hide_index=True, num_rows="add",
+        view, key=f"budget_cats_{version}_{len(view)}", hide_index=True, num_rows="add",
         column_config={
             "id": None,
             "Name": st.column_config.TextColumn("Name", required=True),
@@ -622,9 +693,10 @@ def _accounts_tab(conn):
         "Starting balance": df["initial_balance_cents"] / 100.0, "Order": df["sort_order"],
         "Hidden": df["archived"].astype(bool),
     })
+    view = _hidden_filter(view, "accts", "accounts")
     version = st.session_state.get("acct_v", 0)
     edited = st.data_editor(
-        view, key=f"budget_accts_{version}", hide_index=True, num_rows="add",
+        view, key=f"budget_accts_{version}_{len(view)}", hide_index=True, num_rows="add",
         column_config={
             "id": None,
             "Name": st.column_config.TextColumn("Name", required=True),

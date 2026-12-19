@@ -26,7 +26,6 @@ DB_PATH = ROOT / "budget.db"
 SCHEMA_VERSION = 1
 
 ACCOUNT_KINDS = ["checking", "savings", "credit", "investment", "loan", "other"]
-CATEGORY_KINDS = ["expense", "income"]
 TXN_KINDS = ["expense", "income", "transfer"]
 
 SCHEMA = """
@@ -77,6 +76,15 @@ CREATE TABLE IF NOT EXISTS transactions (
     import_key    TEXT UNIQUE,
     notes         TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Remembered name matches for adding statements: a name in the files (from_name)
+-- is added as one of the budget's names (to_name). kind: account, expense, income.
+CREATE TABLE IF NOT EXISTS name_matches (
+    kind      TEXT NOT NULL CHECK (kind IN ('account','expense','income')),
+    from_name TEXT NOT NULL COLLATE NOCASE,
+    to_name   TEXT NOT NULL,
+    PRIMARY KEY (kind, from_name)
 );
 
 -- Accounts the user has checked against their bank for a month (Monthly page).
@@ -133,10 +141,6 @@ def to_cents(value):
     text = text.strip("()")
     cents = int(round(float(text) * 100))
     return -cents if negative else cents
-
-
-def from_cents(cents):
-    return (cents or 0) / 100.0
 
 
 def to_iso_date(value):

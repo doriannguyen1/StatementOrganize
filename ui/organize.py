@@ -254,9 +254,8 @@ BUDGET_COLUMNS = {
 }
 
 
-def budget_proposals(processed, settings, conn=None):
-    """Proposed budget rows for every processed file, the names of files left out,
-    and how many rows were set to Skip as possible duplicates."""
+def raw_proposals(processed, settings):
+    """Proposed budget rows (dicts) for every processed file, and the files left out."""
     proposals, left_out = [], []
     for name, fmt, _, txns in processed:
         if fmt in budget_load.UNSUPPORTED_FORMATS:
@@ -264,11 +263,76 @@ def budget_proposals(processed, settings, conn=None):
             continue
         proposals += budget_load.to_budget_rows(fmt, txns, settings, file=name)
     budget_load.match_card_payments(proposals)
+    return proposals, left_out
+
+
+def proposals_frame(proposals, conn):
+    """Proposal dicts -> the table's DataFrame, plus how many rows were set to
+    Skip as possible duplicates. Run after names are matched: duplicates are
+    found by account name."""
     near = budget_load.flag_possible_duplicates(conn, proposals)
     df = pd.DataFrame(proposals, columns=budget_load.PROPOSAL_COLS)
     df = df.sort_values(["file", "date"], kind="stable").reset_index(drop=True)
     df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.date
-    return df, left_out, near
+    return df, near
+
+
+NEW_NAME = "➕ Add as new"
+NAME_KIND_LABELS = {"account": "Accounts", "expense": "Spending categories",
+                    "income": "Income categories"}
+
+
+def render_match_names(conn, proposals):
+    """Apply saved name matches, then let the user match any name the budget
+    doesn't have. Changes proposals in place; returns the matches to remember
+    once the rows are added: [(kind, from_name, to_name)]."""
+    saved = budget_load.load_name_matches(conn)
+    used, used_rows = budget_load.apply_name_matches(proposals, saved)
+    expense_cats, income_cats, accounts = budget_names(conn)
+    known = {"account": accounts, "expense": expense_cats, "income": income_cats}
+    unknown = budget_load.unknown_names(proposals, known)
+
+    if used:
+        st.caption(f"Used {plural(used, 'saved name match', 'saved name matches')} "
+                   f"on {plural(used_rows, 'row')}. "
+                   "Change or remove them on **Budget → Plan & setup → Name matches**.")
+    if not unknown:
+        return []
+
+    st.subheader("Match names")
+    st.caption(
+        "These names from your files aren't in your budget, which happens with old cards or "
+        "categories named differently. Pick the budget name each one should be, or keep "
+        f"**{NEW_NAME}** to create it. Your picks are remembered for next time once you click "
+        "**Add to budget**. Do this before editing rows in the table below: changing a match "
+        "reloads the table.")
+    picks = {}
+    for kind, label in NAME_KIND_LABELS.items():
+        rows = [u for u in unknown if u["kind"] == kind]
+        if not rows:
+            continue
+        table = pd.DataFrame({
+            "name": [u["name"] for u in rows],
+            "rows": [u["rows"] for u in rows],
+            "use": [u["guess"] or NEW_NAME for u in rows],
+        })
+        digest = hashlib.sha1("|".join(table["name"]).encode("utf-8")).hexdigest()[:10]
+        edited = st.data_editor(
+            table, key=f"match_{kind}_{digest}", hide_index=True, use_container_width=True,
+            disabled=["name", "rows"],
+            column_config={
+                "name": st.column_config.TextColumn(f"{label} in your files"),
+                "rows": st.column_config.NumberColumn("Rows", help="Transactions using this name"),
+                "use": st.column_config.SelectboxColumn(
+                    "Use in budget", options=[NEW_NAME] + known[kind], required=True,
+                    help="A name already in your budget, or add this one as new"),
+            })
+        for name, use in zip(edited["name"], edited["use"]):
+            if use and use != NEW_NAME:
+                picks[(kind, budget_db.clean_name(name).upper())] = use
+    budget_load.apply_name_matches(proposals, picks)
+    originals = {(u["kind"], budget_db.clean_name(u["name"]).upper()): u["name"] for u in unknown}
+    return [(kind, originals[(kind, key)], to) for (kind, key), to in picks.items()]
 
 
 def budget_names(conn):
@@ -340,7 +404,9 @@ def render_budget(processed, settings):
     path = budget_load.db_path()
     conn = budget_db.connect(path) if path.exists() else None
     try:
-        df, left_out, near = budget_proposals(processed, settings, conn)
+        proposals, left_out = raw_proposals(processed, settings)
+        remember = render_match_names(conn, proposals) if conn is not None else []
+        df, near = proposals_frame(proposals, conn)
         if left_out:
             st.caption(f"Not included (older file format, can't be added automatically): {', '.join(left_out)}")
         if df.empty:
@@ -354,13 +420,13 @@ def render_budget(processed, settings):
                 "The **Note** column says which one. If it's really a different transaction, "
                 "change **Add as** back."
             )
-        render_budget_table(conn, path, df)
+        render_budget_table(conn, path, df, remember)
     finally:
         if conn is not None:
             conn.close()
 
 
-def render_budget_table(conn, path, df):
+def render_budget_table(conn, path, df, remember=()):
     result = st.session_state.pop("budget_result", None)
     if result:
         st.success(result)
@@ -439,6 +505,7 @@ def render_budget_table(conn, path, df):
                     a, d = budget_db.insert_transactions(write, rows, source=f"csv:{name}")
                     added += a
                     dupes += d
+            budget_load.save_name_matches(write, remember)
         except Exception as exc:
             st.error(f"Couldn't save to your budget: {exc}")
             return

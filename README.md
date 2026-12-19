@@ -84,7 +84,7 @@ Refunds and statement credits are added as negative expenses.
 
 **Back up** by copying `budget.db` somewhere safe.
 
-### Importing the Budget 2026 spreadsheet
+### Importing the budget spreadsheets
 
 Download the sheet as Excel (File → Download → .xlsx), save it as `data/Budget 2026.xlsx`, then run
 
@@ -92,8 +92,27 @@ Download the sheet as Excel (File → Download → .xlsx), save it as `data/Budg
 python -m cli.import_budget_sheet
 ```
 
-Add `--replace` to re-import after editing the sheet: it replaces what was imported from the sheet
-before, and leaves transactions added from the app alone.
+Older years work the same way, several at once if you like:
+
+```bash
+python -m cli.import_budget_sheet "data/Budget 2025.xlsx" "data/Budget 2024.xlsx"
+```
+
+Each year is its own import. The newest year is in charge: its category order and settings and
+its starting balances stay exactly as they are, and older years only add history before it.
+Categories and accounts that only older years have are added as archived, rows an older sheet has
+from the newest year are skipped, and starting balances that don't line up with the history are
+listed so you can check them (investment growth isn't a transaction, so those accounts often differ).
+
+If an account or category meant something else in an older year (a card that was renamed, say),
+put the renames in `data/sheet_renames.json`; they apply to older sheets only:
+
+```json
+{"account": {"Old card name": "Name in the budget"}, "expense": {}, "income": {}}
+```
+
+Add `--replace` to re-import a year after editing its sheet: it replaces only what was imported
+from that year's sheet, and leaves other years and transactions added from the app alone.
 
 ## Settings
 
@@ -152,7 +171,7 @@ budget/                     the budget database (no Streamlit, so it can run fro
   db.py                     tables and shared helpers
   load.py                   turns cleaned statements into budget transactions
   reports.py                monthly/annual summaries, balances, net worth, subscriptions
-  sheet_import.py           reads the Budget 2026 spreadsheet
+  sheet_import.py           reads the yearly budget spreadsheets
 
 cli/                        command-line tools (run from the project folder)
   organize.py               python -m cli.organize

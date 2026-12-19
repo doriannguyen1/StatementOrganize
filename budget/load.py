@@ -368,3 +368,108 @@ def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
                        f"${abs(c['amount_cents']) / 100:,.2f}{recorded}, already in your budget. "
                        "Change Add as if it's a different transaction")
     return flagged
+
+
+# ------------------------------------------------------------- name matches --
+# Old statements can use names the budget doesn't have (an old card, a category
+# named differently). The user matches each one to a budget name once; the match
+# is remembered and applied to later uploads.
+
+NAME_KINDS = ("account", "expense", "income")
+_KIND_OF = {"Expense": "expense", "Income": "income"}
+
+
+def load_name_matches(conn):
+    """Saved matches: {(kind, FROM NAME UPPER): to_name}."""
+    if conn is None:
+        return {}
+    return {(r["kind"], budget_db.clean_name(r["from_name"]).upper()): r["to_name"]
+            for r in conn.execute("SELECT kind, from_name, to_name FROM name_matches")}
+
+
+def list_name_matches(conn):
+    """Saved matches as rows (kind, from_name, to_name), sorted."""
+    return [dict(r) for r in conn.execute(
+        "SELECT kind, from_name, to_name FROM name_matches ORDER BY kind, from_name COLLATE NOCASE")]
+
+
+def save_name_matches(conn, matches):
+    """matches: iterable of (kind, from_name, to_name). Replaces any earlier match
+    for the same name."""
+    with conn:
+        for kind, from_name, to_name in matches:
+            from_name, to_name = budget_db.clean_name(from_name), budget_db.clean_name(to_name)
+            if kind in NAME_KINDS and from_name and to_name and from_name.upper() != to_name.upper():
+                conn.execute("INSERT OR REPLACE INTO name_matches(kind, from_name, to_name) "
+                             "VALUES (?, ?, ?)", (kind, from_name, to_name))
+
+
+def delete_name_matches(conn, keys):
+    """keys: iterable of (kind, from_name)."""
+    with conn:
+        for kind, from_name in keys:
+            conn.execute("DELETE FROM name_matches WHERE kind = ? AND from_name = ?",
+                         (kind, budget_db.clean_name(from_name)))
+
+
+def apply_name_matches(proposals, matches):
+    """Rename accounts and categories in proposal dicts using matches
+    ({(kind, NAME UPPER): to_name}). Returns (names matched, rows changed)."""
+    names, rows = set(), 0
+    for p in proposals:
+        hit = False
+        for col in ("account", "to_account"):
+            key = ("account", budget_db.clean_name(p.get(col)).upper())
+            if p.get(col) and key in matches:
+                p[col] = matches[key]
+                names.add(key)
+                hit = True
+        kind = _KIND_OF.get(p.get("import_as"))
+        key = (kind, budget_db.clean_name(p.get("category")).upper())
+        if kind and p.get("category") and key in matches:
+            p["category"] = matches[key]
+            names.add(key)
+            hit = True
+        rows += hit
+    return len(names), rows
+
+
+def unknown_names(proposals, known):
+    """Names in proposals (rows not set to Skip) that the budget doesn't have.
+
+    known: {"account": [...], "expense": [...], "income": [...]} budget names.
+    Returns [{"kind", "name", "rows", "guess"}], guess being the closest budget
+    name (or "" when nothing is close).
+    """
+    known_upper = {k: {budget_db.clean_name(n).upper() for n in names} for k, names in known.items()}
+    counts = {}
+    for p in proposals:
+        if p.get("import_as") == "Skip":
+            continue
+        found = [("account", p.get("account")), ("account", p.get("to_account"))]
+        kind = _KIND_OF.get(p.get("import_as"))
+        if kind:
+            found.append((kind, p.get("category")))
+        for k, name in found:
+            name = budget_db.clean_name(name)
+            if name and name.upper() not in known_upper[k]:
+                key = (k, name.upper())
+                counts.setdefault(key, [name, 0])[1] += 1
+    out = []
+    for (k, _), (name, rows) in counts.items():
+        out.append({"kind": k, "name": name, "rows": rows, "guess": closest_name(name, known[k])})
+    return sorted(out, key=lambda u: (NAME_KINDS.index(u["kind"]), u["name"].upper()))
+
+
+def closest_name(name, names):
+    """The budget name most like name, or "" if none is close: one contains the
+    other (e.g. "Sapphire" / "Chase Sapphire Preferred"), or they are spelled alike."""
+    target = _norm(name)
+    if not target:
+        return ""
+    contains = [n for n in names if target in _norm(n) or (_norm(n) and _norm(n) in target)]
+    if len(contains) == 1:
+        return contains[0]
+    pool = contains or names
+    best = max(pool, key=lambda n: _similarity(name, n), default="")
+    return best if best and _similarity(name, best) >= 0.75 else ""
