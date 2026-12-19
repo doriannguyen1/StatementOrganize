@@ -73,8 +73,8 @@ def expense_table(conn, month):
 
     Columns: category_id, Category, in_monthly_total, use_rollover,
     budgeted_cents, spent_cents, rollover_cents (<NA> when the category does not
-    roll over), remaining_cents. Archived categories are left out unless they have
-    a plan or spending that month. An Uncategorized row (category_id None) is
+    roll over), remaining_cents. Hidden (archived) categories are left out, budget
+    and all, unless they have spending that month. An Uncategorized row (category_id None) is
     added when there is uncategorized spending.
     """
     start, end = month_bounds(month)
@@ -102,7 +102,7 @@ def expense_table(conn, month):
 
     out = []
     for r in rows:
-        if r["archived"] and not r["budgeted"] and not r["spent"]:
+        if r["archived"] and not r["spent"]:
             continue
         rollover = (r["initial_rollover_cents"] + r["plan_before"] - r["spent_before"]
                     if r["use_rollover"] else None)
@@ -132,7 +132,8 @@ def expense_table(conn, month):
 
 def income_table(conn, month):
     """One row per income category: category_id, Category, planned_cents,
-    actual_cents, diff_cents (actual - planned). Uncategorized income gets its own row."""
+    actual_cents, diff_cents (actual - planned). Uncategorized income gets its own row.
+    Hidden categories are left out unless they have income that month."""
     start, end = month_bounds(month)
     rows = conn.execute(
         """
@@ -148,7 +149,7 @@ def income_table(conn, month):
         """, {"month": month, "start": start, "end": end}).fetchall()
     out = [{"category_id": r["id"], "Category": r["name"], "planned_cents": r["planned"],
             "actual_cents": r["actual"], "diff_cents": r["actual"] - r["planned"]}
-           for r in rows if not (r["archived"] and not r["planned"] and not r["actual"])]
+           for r in rows if not (r["archived"] and not r["actual"])]
     unc = conn.execute(
         "SELECT COALESCE(SUM(amount_cents), 0), COUNT(*) FROM transactions "
         "WHERE kind = 'income' AND category_id IS NULL AND date >= ? AND date < ?",

@@ -464,6 +464,13 @@ def _transaction_columns(df):
     }
 
 
+def _amount_colors(row):
+    """Styles for (Type, Amount): money out red, money in green (a refund on
+    spending is money back, so green), transfers plain."""
+    sign = {KIND_LABELS["expense"]: -1, KIND_LABELS["income"]: 1}.get(row["Type"], 0)
+    return ["", _sign_color(sign * row["Amount"]) if sign and pd.notna(row["Amount"]) else ""]
+
+
 def _transaction_editor(view, categories, accounts):
     """The editable transactions table. Category choices: spending categories in
     their order, then income ones (marked "(income)"), then any other names used."""
@@ -474,8 +481,15 @@ def _transaction_editor(view, categories, accounts):
     acct_names = [a["name"] for a in accounts]
     version = st.session_state.get("txn_v", 0)
     key = f"txn_editor_{version}_{int(pd.util.hash_pandas_object(view, index=False).sum())}"
+    # Streamlit only colors cells that can't be edited, so amounts are colored and
+    # locked unless the user switches on editing them.
+    edit_amounts = st.toggle("✏️ Edit amounts", key="txn_edit_amounts",
+                             help="Amounts are colored by which way the money moved. Switch this on to "
+                                  "change one; the colors come back when you switch it off.")
+    shown = view if edit_amounts else view.style.apply(_amount_colors, axis=1, subset=["Type", "Amount"])
     return st.data_editor(
-        view, key=key, hide_index=True, num_rows="delete", disabled=["Type"],
+        shown, key=key, hide_index=True, num_rows="delete",
+        disabled=["Type"] if edit_amounts else ["Type", "Amount"],
         column_config={
             "id": None,
             "Date": st.column_config.DateColumn("Date", format="MM/DD/YYYY", required=True),
