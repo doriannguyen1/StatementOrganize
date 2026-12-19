@@ -17,14 +17,13 @@ Rules (matching how the Budget 2026 sheet records things):
 * Old formats (c1_legacy, bilt) -> not offered (no reliable columns).
 """
 
-import difflib
-import itertools
 import os
 import re
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 from budget import db as budget_db
+from budget.matching import normalize, similarity
 
 IMPORT_KINDS = ["Expense", "Income", "Transfer", "Skip"]
 CARD_FORMATS = {"chase", "c1_venture", "amex"}
@@ -167,8 +166,6 @@ def match_card_payments(proposals, max_days=7):
     card whose statement shows a payment of the same amount within max_days.
     Modifies and returns the list.
     """
-    from datetime import date
-
     def day(p):
         try:
             return date.fromisoformat(p["date"])
@@ -250,337 +247,6 @@ def proposals_to_db_rows(proposals):
             "to_account": _text(p.get("to_account")) if kind == "Transfer" else "",
         })
     return rows
-
-
-def existing_keys(conn, rows):
-    """Which of these rows (one statement's batch) are already in the database.
-
-    Mirrors insert_transactions' preparation, so the keys match exactly.
-    Returns a list of booleans, one per row.
-    """
-    prepared = [{
-        "kind": r["kind"],
-        "date": budget_db.to_iso_date(r["date"]),
-        "amount_cents": r["amount_cents"] if "amount_cents" in r else budget_db.to_cents(r["amount"]),
-        "description": str(r.get("description") or "").strip(),
-        "account": budget_db.clean_name(r.get("account", "")),
-    } for r in rows]
-    keys = budget_db.make_import_keys(prepared)
-    found = set()
-    for i in range(0, len(keys), 500):
-        chunk = keys[i:i + 500]
-        q = "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk))
-        found.update(r[0] for r in conn.execute(q, chunk))
-    found |= budget_db.deleted_import_keys(conn, keys)  # deleted earlier: never re-added
-    return [k in found for k in keys]
-
-
-# ------------------------------------------------------- possible duplicates --
-
-NEAR_MATCH_DAYS = 3
-
-
-def _norm(text):
-    return " ".join(str(text or "").upper().split())
-
-
-def _similarity(a, b):
-    return difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio()
-
-
-def _exact_keys(conn, active):
-    """({id(proposal): import key}, set of those keys already in the budget),
-    keyed per file the same way saving does."""
-    exact_keys, by_file = {}, {}
-    for p in active:
-        by_file.setdefault(p["file"], []).append(p)
-    for group in by_file.values():
-        rows = [{"kind": p["import_as"].lower(), "date": p["date"],
-                 "amount_cents": budget_db.to_cents(p["amount"]),
-                 "description": str(p["description"] or "").strip(),
-                 "account": budget_db.clean_name(p["account"])} for p in group]
-        for p, key in zip(group, budget_db.make_import_keys(rows)):
-            exact_keys[id(p)] = key
-    present = set()
-    keys = list(exact_keys.values())
-    for i in range(0, len(keys), 500):
-        chunk = keys[i:i + 500]
-        present.update(r[0] for r in conn.execute(
-            "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
-    present |= budget_db.deleted_import_keys(conn, keys)
-    return exact_keys, present
-
-
-def _moves(p, kind):
-    """{(ACCOUNT, +1/-1)}: which way a proposal moves money on each account."""
-    a, t = budget_db.clean_name(p["account"]).upper(), budget_db.clean_name(p.get("to_account", "")).upper()
-    if kind == "transfer":
-        return {(a, -1), (t, 1)} - {("", -1), ("", 1)}
-    return {(a, 1 if kind == "income" else -1)}
-
-
-def _moves_row(c):
-    """The same for a budget transaction row (account names upper-cased)."""
-    a, t = c["account"] or "", c["to_account"] or ""
-    if c["kind"] == "transfer":
-        return {(a, -1), (t, 1)} - {("", -1), ("", 1)}
-    return {(a, 1 if c["kind"] == "income" else -1)}
-
-
-def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
-    """Mark rows that nearly match a transaction already in the budget.
-
-    A near match is the same account and amount, dated within `days`, but not an
-    exact duplicate (exact ones are skipped automatically on save). Catches a bank
-    changing the description or date between downloads, and rows edited by hand
-    after an earlier import. A new refund (negative expense) also matches an older
-    credit recorded as income of the same amount on the same account.
-
-    Flagged rows default to Skip with a note naming the match; the user can switch
-    them back. Each budget transaction can be claimed by one row only, and
-    transactions that a row in this upload matches exactly are never claimed, so
-    two genuine identical charges don't hide each other. Modifies proposals in
-    place and returns how many were flagged.
-    """
-    if conn is None:
-        return 0
-
-    active = [p for p in proposals if p["import_as"] != "Skip" and p["date"] and p["amount"] is not None]
-    if not active:
-        return 0
-
-    exact_keys, present = _exact_keys(conn, active)
-
-    # Candidate budget transactions in the date window, minus exact matches.
-    dates = sorted(p["date"] for p in active)
-    lo = (date.fromisoformat(dates[0]) - timedelta(days=days)).isoformat()
-    hi = (date.fromisoformat(dates[-1]) + timedelta(days=days)).isoformat()
-    candidates = [dict(r) for r in conn.execute(
-        "SELECT t.id, t.kind, t.date, t.amount_cents, t.description, t.import_key, "
-        "       UPPER(a.name) AS account, UPPER(ta.name) AS to_account "
-        "FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id "
-        "LEFT JOIN accounts ta ON ta.id = t.to_account_id "
-        "WHERE t.date BETWEEN ? AND ?", (lo, hi))]
-    claimed = {c["id"] for c in candidates if c["import_key"] in present}
-
-    flagged = 0
-    for p in active:
-        if exact_keys[id(p)] in present:
-            continue
-        kind = p["import_as"].lower()
-        cents = budget_db.to_cents(p["amount"])
-        accounts = {a for a, _ in _moves(p, kind)}
-        day = date.fromisoformat(p["date"])
-        best = None
-        for c in candidates:
-            if c["id"] in claimed or not (accounts & {c["account"] or "", c["to_account"] or ""}):
-                continue
-            moves = _moves(p, kind) & _moves_row(c)
-            same = c["kind"] == kind and c["amount_cents"] == cents and bool(moves)
-            refund_vs_income = (kind == "expense" and cents < 0 and c["kind"] == "income"
-                                and c["amount_cents"] == -cents)
-            # The same money moving the same way on the statement's account, recorded
-            # as another kind (a Zelle from yourself as income instead of a transfer).
-            moved = c["amount_cents"] == cents and bool(moves)
-            if not (same or refund_vs_income or moved):
-                continue
-            gap = abs((date.fromisoformat(c["date"]) - day).days)
-            if gap > days:
-                continue
-            score = (gap, -_similarity(p["description"], c["description"]))
-            if best is None or score < best[0]:
-                best = (score, c)
-        if best is None:
-            continue
-        c = best[1]
-        claimed.add(c["id"])
-        flagged += 1
-        p["import_as"] = "Skip"
-        recorded = " (recorded as income)" if c["kind"] != kind else ""
-        p["reason"] = (f"possible duplicate of {c['date']} · {c['description'][:40]} · "
-                       f"${abs(c['amount_cents']) / 100:,.2f}{recorded}, already in your budget. "
-                       "Change Add as if it's a different transaction")
-    return flagged
-
-
-SPLIT_CATEGORY = "Fronting The Check"
-
-
-_MERCHANT_PREFIX = re.compile(r"^(TST\s*\*|SQ\s*\*|SP\s+|CL\s*\*|PY\s*\*|DD\s*\*|PAYPAL\s*\*|TOAST\s*\*)\s*")
-
-
-def merchant_key(description):
-    """The first real word of a description, for matching split parts named
-    differently from the card ("SUSHI CHO _1", "Sweetwater 1/1 (Mine)",
-    "TST*NEVER ON SUNDAY" -> SUSHI, SWEETWATER, NEVER)."""
-    text = _MERCHANT_PREFIX.sub("", _norm(description))
-    words = re.findall(r"[A-Z]{3,}", text)
-    return words[0] if words else text
-
-
-def _find_split(p, candidates, used, days, adds_up):
-    """The closest unused budget rows for statement row p: 2-4 rows that add up
-    to it (adds_up), or the rows on one date, including a Fronting The Check
-    part, that don't. Candidates must be the same account and merchant."""
-    cents = budget_db.to_cents(p["amount"])
-    account = budget_db.clean_name(p["account"]).upper()
-    day = date.fromisoformat(p["date"])
-    merchant = merchant_key(p["description"])
-    near = []
-    for r in candidates:
-        if r["id"] in used or r["account"] != account:
-            continue
-        gap = abs((date.fromisoformat(r["date"]) - day).days)
-        if gap <= days and (r["merchant"] == merchant
-                            or _similarity(r["description"], p["description"]) >= 0.8):
-            near.append((gap, r))
-    near.sort(key=lambda x: x[0])
-    near = [r for _, r in near[:10]]
-    if adds_up:
-        best = None
-        for size in (2, 3, 4):
-            for combo in itertools.combinations(near, size):
-                if sum(r["amount_cents"] for r in combo) != cents:
-                    continue
-                spread = len({r["date"] for r in combo})
-                gap = max(abs((date.fromisoformat(r["date"]) - day).days) for r in combo)
-                score = (spread, gap, size)
-                if best is None or score < best[0]:
-                    best = (score, list(combo))
-            if best:
-                break
-        return None if best is None else (best[1], cents)
-    by_date = {}
-    for r in near:
-        by_date.setdefault(r["date"], []).append(r)
-    for d in sorted(by_date, key=lambda d: abs((date.fromisoformat(d) - day).days)):
-        rows = by_date[d]
-        total = sum(r["amount_cents"] for r in rows)
-        if total != cents and any(r["category"] == SPLIT_CATEGORY for r in rows):
-            return rows, total
-    return None
-
-
-def flag_splits(conn, proposals, days=NEAR_MATCH_DAYS):
-    """Check statement charges against splits already in the budget.
-
-    A split is one charge recorded as two or more expenses (e.g. your share in
-    Eating Out and the rest in Fronting The Check) on the same account and
-    merchant, dated within `days` of the charge; the parts may be named
-    differently ("SUSHI CHO _1", "SUSHI CHO _2"). If 2-4 parts add up to the
-    charge, the row is set to Skip as already in the budget. If the parts on a
-    date, including a Fronting The Check part, don't add up, the row is set to
-    Skip too (adding it would count the charge twice) and listed as off.
-
-    Run after flag_possible_duplicates. Modifies proposals in place; returns
-    (matched, off): lists of (proposal, note).
-    """
-    matched, off = [], []
-    if conn is None:
-        return matched, off
-    active = [p for p in proposals if p["import_as"] == "Expense" and p["date"] and p["amount"] is not None]
-    if not active:
-        return matched, off
-    exact_keys, present = _exact_keys(conn, active)
-    active = [p for p in active if exact_keys[id(p)] not in present]
-    dates = sorted(p["date"] for p in active) or [date.today().isoformat()]
-    lo = (date.fromisoformat(dates[0]) - timedelta(days=days)).isoformat()
-    hi = (date.fromisoformat(dates[-1]) + timedelta(days=days)).isoformat()
-    candidates = []
-    for r in conn.execute(
-            "SELECT t.id, t.date, t.amount_cents, t.description, t.import_key, UPPER(a.name) AS account, "
-            "       k.name AS category "
-            "FROM transactions t JOIN accounts a ON a.id = t.account_id "
-            "LEFT JOIN categories k ON k.id = t.category_id "
-            "WHERE t.kind = 'expense' AND t.date BETWEEN ? AND ?", (lo, hi)):
-        if r["import_key"] in present:
-            continue  # matched exactly by a row in this upload
-        candidates.append(dict(r, merchant=merchant_key(r["description"])))
-    used = set()
-    for adds_up in (True, False):  # match splits that add up before calling any off
-        for p in active:
-            if p["import_as"] == "Skip":
-                continue
-            found = _find_split(p, candidates, used, days, adds_up)
-            if found is None:
-                continue
-            rows, total = found
-            used.update(r["id"] for r in rows)
-            cents = budget_db.to_cents(p["amount"])
-            parts = " + ".join(f"${r['amount_cents'] / 100:,.2f} {r['category'] or 'no category'}" for r in rows)
-            p["import_as"] = "Skip"
-            if adds_up:
-                note = f"split in your budget: {parts} = ${total / 100:,.2f}"
-                p["reason"] = note + ", matches this charge"
-                matched.append((p, note))
-            else:
-                note = (f"split doesn't add up: your budget has {parts} = ${total / 100:,.2f}, "
-                        f"the statement says ${cents / 100:,.2f} (off by ${(cents - total) / 100:,.2f})")
-                p["reason"] = note + ". Fix it on Transactions"
-                off.append((p, note))
-    return matched, off
-
-
-def flag_combined(conn, proposals, days=NEAR_MATCH_DAYS):
-    """The reverse of a split: 2-4 statement charges (credits included) that the
-    budget has as one entry, e.g. two $62.53 tickets recorded as "United
-    $125.06". The charges must be the same account and merchant, dated within
-    `days` of the entry, and add up to it exactly. Only entries typed in or from
-    a budget sheet count, not ones from earlier statements.
-
-    Run after flag_possible_duplicates and flag_splits. Sets the charges to Skip;
-    returns a list of (proposals, note), one per budget entry.
-    """
-    found = []
-    if conn is None:
-        return found
-    active = [p for p in proposals if p["import_as"] == "Expense" and p["date"] and p["amount"] is not None]
-    exact_keys, present = _exact_keys(conn, active) if active else ({}, set())
-    active = [p for p in active if exact_keys[id(p)] not in present]
-    if len(active) < 2:
-        return found
-    dates = sorted(p["date"] for p in active)
-    lo = (date.fromisoformat(dates[0]) - timedelta(days=days)).isoformat()
-    hi = (date.fromisoformat(dates[-1]) + timedelta(days=days)).isoformat()
-    entries = [dict(r) for r in conn.execute(
-        "SELECT t.id, t.date, t.amount_cents, t.description, t.import_key, UPPER(a.name) AS account, "
-        "       k.name AS category "
-        "FROM transactions t JOIN accounts a ON a.id = t.account_id "
-        "LEFT JOIN categories k ON k.id = t.category_id "
-        "WHERE t.kind = 'expense' AND t.source NOT LIKE 'csv:%' AND t.date BETWEEN ? AND ? "
-        "ORDER BY t.date", (lo, hi))]
-    for e in entries:
-        if e["import_key"] in present:
-            continue
-        day = date.fromisoformat(e["date"])
-        merchant = merchant_key(e["description"])
-        near = [p for p in active
-                if p["import_as"] == "Expense"
-                and budget_db.clean_name(p["account"]).upper() == e["account"]
-                and abs((date.fromisoformat(p["date"]) - day).days) <= days
-                and (merchant_key(p["description"]) == merchant
-                     or _similarity(p["description"], e["description"]) >= 0.8)][:10]
-        best = None
-        for size in (2, 3, 4):
-            for combo in itertools.combinations(near, size):
-                if sum(budget_db.to_cents(p["amount"]) for p in combo) != e["amount_cents"]:
-                    continue
-                gap = max(abs((date.fromisoformat(p["date"]) - day).days) for p in combo)
-                if best is None or gap < best[0]:
-                    best = (gap, combo)
-            if best:
-                break
-        if best is None:
-            continue
-        combo = best[1]
-        parts = " + ".join(f"${budget_db.to_cents(p['amount']) / 100:,.2f}" for p in combo)
-        note = (f"{len(combo)} charges ({parts}) are one entry in your budget: {e['date']} "
-                f"{e['description'][:30]} ${e['amount_cents'] / 100:,.2f} {e['category'] or ''}").rstrip()
-        for p in combo:
-            p["import_as"] = "Skip"
-            p["reason"] = "combined in your budget: " + note
-        found.append((list(combo), note))
-    return found
 
 
 # ------------------------------------------------------------- name matches --
@@ -677,12 +343,12 @@ def unknown_names(proposals, known):
 def closest_name(name, names):
     """The budget name most like name, or "" if none is close: one contains the
     other (e.g. "Sapphire" / "Chase Sapphire Preferred"), or they are spelled alike."""
-    target = _norm(name)
+    target = normalize(name)
     if not target:
         return ""
-    contains = [n for n in names if target in _norm(n) or (_norm(n) and _norm(n) in target)]
+    contains = [n for n in names if target in normalize(n) or (normalize(n) and normalize(n) in target)]
     if len(contains) == 1:
         return contains[0]
     pool = contains or names
-    best = max(pool, key=lambda n: _similarity(name, n), default="")
-    return best if best and _similarity(name, best) >= 0.75 else ""
+    best = max(pool, key=lambda n: similarity(name, n), default="")
+    return best if best and similarity(name, best) >= 0.75 else ""

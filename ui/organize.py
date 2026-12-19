@@ -13,11 +13,12 @@ import streamlit as st
 
 from budget import db as budget_db
 from budget import load as budget_load
+from budget import matching
 from statements.categories import category_names
 from statements.reader import (FORMATS, LEGACY_FORMATS, decode_csv, detect_format, output_rows,
                                parse, rows_to_csv)
 from statements.settings import settings_hash
-from ui.common import commit_settings, get_settings, show_flash
+from ui.common import commit_settings, get_settings, income_labeler, show_flash
 
 COLS = ["Date", "Amount", "Description", "Category", "Account", "Section"]
 NEW_CATEGORY = "➕ New category…"
@@ -267,12 +268,13 @@ def raw_proposals(processed, settings):
 
 
 def proposals_frame(proposals, conn):
-    """Proposal dicts -> the table's DataFrame, plus how many rows were set to
-    Skip as possible duplicates. Run after names are matched: duplicates are
-    found by account name."""
-    near = budget_load.flag_possible_duplicates(conn, proposals)
-    splits = budget_load.flag_splits(conn, proposals)
-    combined = budget_load.flag_combined(conn, proposals)
+    """Run the duplicate checks (budget.matching), then turn the proposals into
+    the table's DataFrame. Returns (df, near-duplicate count, (splits that add
+    up, splits that are off), combined charges). Run after names are matched:
+    the checks compare account names."""
+    near = matching.flag_possible_duplicates(conn, proposals)
+    splits = matching.flag_splits(conn, proposals)
+    combined = matching.flag_combined(conn, proposals)
     df = pd.DataFrame(proposals, columns=budget_load.PROPOSAL_COLS)
     df = df.sort_values(["file", "date"], kind="stable").reset_index(drop=True)
     df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.date
@@ -394,7 +396,7 @@ def budget_plan(conn, edited):
                 ready.append(p)
                 ready_idx.append(idx)
         rows = budget_load.proposals_to_db_rows(ready)
-        exists = budget_load.existing_keys(conn, rows) if conn is not None else [False] * len(rows)
+        exists = matching.existing_keys(conn, rows) if conn is not None else [False] * len(rows)
         for idx, e in zip(ready_idx, exists):
             status[idx] = "already" if e else "new"
         plan[name] = (rows, exists)
@@ -448,39 +450,58 @@ def render_budget(processed, settings):
         if df.empty:
             st.info("There's nothing from these files to add to the budget.")
             return
-        if near:
-            st.info(
-                f"**{plural(near, 'row looks', 'rows look')} like {'a transaction' if near == 1 else 'transactions'} "
-                "already in your budget** (same account and amount, within "
-                f"{budget_load.NEAR_MATCH_DAYS} days), so {'it is' if near == 1 else 'they are'} set to *Skip*. "
-                "The **Note** column says which one. If it's really a different transaction, "
-                "change **Add as** back."
-            )
-        if split_ok:
-            with st.expander(f"✅ {plural(len(split_ok), 'split charge adds', 'split charges add')} up "
-                             "(already in your budget as parts, so set to Skip)"):
-                st.markdown("\n".join(f"- {p['date']} {p['description'][:40]}: {note}" for p, note in split_ok))
-        if combined:
-            with st.expander(f"✅ {plural(len(combined), 'set of charges is', 'sets of charges are')} one entry "
-                             "in your budget (set to Skip)"):
-                st.markdown("\n".join(f"- {note}" for _, note in combined))
-        if split_off:
-            st.warning(
-                f"**{plural(len(split_off), 'split charge doesn’t', 'split charges don’t')} add up.** "
-                "Set to *Skip* so the charge isn't counted twice; fix the parts on **Transactions**:\n\n"
-                + "\n".join(f"- {p['date']} {p['description'][:40]}: {note}" for p, note in split_off))
+        render_check_results(near, split_ok, split_off, combined)
         render_budget_table(conn, path, df, remember)
     finally:
         if conn is not None:
             conn.close()
 
 
+def bullets(lines):
+    return "\n".join(f"- {line}" for line in lines)
+
+
+def render_check_results(near, split_ok, split_off, combined):
+    """What the duplicate checks (budget.matching) set to Skip, and splits that are off."""
+    if near:
+        st.info(
+            f"**{plural(near, 'row looks', 'rows look')} like {'a transaction' if near == 1 else 'transactions'} "
+            "already in your budget** (same account and amount, within "
+            f"{matching.NEAR_MATCH_DAYS} days), so {'it is' if near == 1 else 'they are'} set to *Skip*. "
+            "The **Note** column says which one. If it's really a different transaction, "
+            "change **Add as** back."
+        )
+    if split_ok:
+        with st.expander(f"✅ {plural(len(split_ok), 'split charge adds', 'split charges add')} up "
+                         "(already in your budget as parts, so set to Skip)"):
+            st.markdown(bullets(f"{p['date']} {p['description'][:40]}: {note}" for p, note in split_ok))
+    if combined:
+        with st.expander(f"✅ {plural(len(combined), 'set of charges is', 'sets of charges are')} one entry "
+                         "in your budget (set to Skip)"):
+            st.markdown(bullets(note for _, note in combined))
+    if split_off:
+        st.warning(
+            f"**{plural(len(split_off), 'split charge doesn’t', 'split charges don’t')} add up.** "
+            "Set to *Skip* so the charge isn't counted twice; fix the parts on **Transactions**:\n\n"
+            + bullets(f"{p['date']} {p['description'][:40]}: {note}" for p, note in split_off))
+
+
 def render_budget_table(conn, path, df, remember=()):
     result = st.session_state.pop("budget_result", None)
     if result:
         st.success(result)
-
     names = budget_names(conn)
+    edited = budget_editor(conn, df, names)
+    plan, incomplete, skipped, _ = budget_plan(conn, edited)
+    render_plan_summary(conn, plan, incomplete, skipped, names)
+    if st.button("➕ Add to budget", type="primary", disabled=not any(rows for rows, _ in plan.values()),
+                 key="budget_add"):
+        save_to_budget(conn, path, plan, remember)
+
+
+def budget_editor(conn, df, names):
+    """The editable Add to budget table, with a colored Status column computed
+    from the edits made so far. Returns the edited DataFrame."""
     categories, accounts = budget_options(names, df)
     income_only = set(names[1]) - set(names[0])
     digest = hashlib.sha1(df.to_json().encode("utf-8")).hexdigest()[:12]
@@ -491,7 +512,7 @@ def render_budget_table(conn, path, df, remember=()):
     styled = styled.apply(lambda col: [STATUS_STYLES[status[i]] for i in col.index], subset=["reason"])
     st.caption("**Status** shows what happens to each row: **➕ Will add** rows are new, "
                "*In budget* rows are already there, and **⚠ Needs a fix** rows are left out until fixed.")
-    edited = st.data_editor(
+    return st.data_editor(
         styled, key=key, hide_index=True, use_container_width=True,
         num_rows="fixed", disabled=["status", "reason", "file"],
         column_order=["status", *BUDGET_COLUMNS],
@@ -508,7 +529,7 @@ def render_budget_table(conn, path, df, remember=()):
             "description": st.column_config.TextColumn(BUDGET_COLUMNS["description"], width="medium"),
             "category": st.column_config.SelectboxColumn(
                 BUDGET_COLUMNS["category"], options=categories, help="Not used for transfers",
-                format_func=lambda n: f"{n} (income)" if n in income_only and "income" not in n.lower() else n),
+                format_func=income_labeler(income_only)),
             "account": st.column_config.SelectboxColumn(
                 BUDGET_COLUMNS["account"], options=accounts,
                 help="Card or account it was paid from / deposited into. For transfers: where the money came from"),
@@ -520,7 +541,9 @@ def render_budget_table(conn, path, df, remember=()):
         },
     )
 
-    plan, incomplete, skipped, _ = budget_plan(conn, edited)
+
+def render_plan_summary(conn, plan, incomplete, skipped, names):
+    """The counts under the table, names that saving would create, and rows to fix."""
     new_rows = [r for rows, exists in plan.values() for r, e in zip(rows, exists) if not e]
     already = sum(sum(exists) for _, exists in plan.values())
     kinds = pd.Series([r["kind"] for r in new_rows], dtype=object).value_counts()
@@ -551,29 +574,30 @@ def render_budget_table(conn, path, df, remember=()):
         st.warning(
             f"**{plural(len(incomplete), 'row needs', 'rows need')} a fix before it can be added.** "
             "Pick the missing account in the table, or set **Add as** to *Skip*. "
-            "Until then they're left out:\n\n" + "\n".join(f"- {line}" for line in incomplete[:15])
+            "Until then they're left out:\n\n" + bullets(incomplete[:15])
             + (f"\n- …and {len(incomplete) - 15} more" if len(incomplete) > 15 else "")
         )
 
-    if st.button("➕ Add to budget", type="primary", disabled=not any(rows for rows, _ in plan.values()),
-                 key="budget_add"):
-        write = conn if conn is not None else budget_db.connect(path)
-        added = dupes = 0
-        try:
-            for name, (rows, _) in plan.items():
-                if rows:
-                    a, d = budget_db.insert_transactions(write, rows, source=f"csv:{name}")
-                    added += a
-                    dupes += d
-            budget_load.save_name_matches(write, remember)
-        except Exception as exc:
-            st.error(f"Couldn't save to your budget: {exc}")
-            return
-        finally:
-            if write is not conn:
-                write.close()
-        message = f"Added {plural(added, 'transaction')}, skipped {dupes} already in your budget."
-        if added:
-            message += " Open the **Budget** pages at the top to see them."
-        st.session_state.budget_result = message
-        st.rerun()
+
+def save_to_budget(conn, path, plan, remember):
+    """Insert the planned rows (one source per file) and remember the name matches."""
+    write = conn if conn is not None else budget_db.connect(path)
+    added = dupes = 0
+    try:
+        for name, (rows, _) in plan.items():
+            if rows:
+                a, d = budget_db.insert_transactions(write, rows, source=f"csv:{name}")
+                added += a
+                dupes += d
+        budget_load.save_name_matches(write, remember)
+    except Exception as exc:
+        st.error(f"Couldn't save to your budget: {exc}")
+        return
+    finally:
+        if write is not conn:
+            write.close()
+    message = f"Added {plural(added, 'transaction')}, skipped {dupes} already in your budget."
+    if added:
+        message += " Open the **Budget** pages at the top to see them."
+    st.session_state.budget_result = message
+    st.rerun()
