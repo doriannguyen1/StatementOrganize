@@ -34,7 +34,11 @@ PROPOSAL_COLS = ["import_as", "date", "amount", "description", "category", "acco
 # Description text (case-insensitive, first match wins) -> the other account of an
 # Ally transfer. An empty name means "can't tell, the user must pick".
 TRANSFER_GUESSES = [
+    ("Ally Invest", "Ally Invest"),
     ("Savings", "Ally Savings"),
+    ("Zelle payment", "Other Checking"),  # only Zelle to/from yourself is sorted as a transfer
+    ("CAPITAL ONE TRANSFER", "Other Checking"),
+    ("SCHWAB BANK", "Brokerage"),
     ("AMEX EPAYMENT", "Amex Gold"),
     ("CAPITAL ONE CRCARDPMT", "C1 VentureX"),
     ("BILT", "Bilt"),
@@ -50,7 +54,7 @@ TRANSFER_GUESSES = [
 # card's account, category REFUND_INCOME_CATEGORY (what most of the Budget 2026 sheet's
 # rows do, e.g. "$10 PAZE CREDIT" -> income / Misc / Chase Sapphire Reserve).
 REFUNDS_AS_INCOME = False
-REFUND_INCOME_CATEGORY = "Misc"
+REFUND_INCOME_CATEGORY = "Misc Income"
 
 # Card-side rows that are the monthly bill payment (already counted as a bank transfer).
 CARD_PAYMENT_PATTERN = re.compile(
@@ -127,7 +131,7 @@ def to_budget_rows(fmt, txns, settings, file=""):
             p["account"] = account or ally_account
             if section == "INCOME":
                 p["import_as"] = "Income"
-                p["category"] = category or "Misc"
+                p["category"] = category or "Misc Income"
             elif section == "EXPENSES":
                 p["import_as"] = "Expense"
             elif section == "TRANSFER OUT":

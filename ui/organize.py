@@ -352,6 +352,7 @@ def budget_options(names, df):
         extra = {v for col in columns for v in df[col].fillna("") if v} - set(known)
         return [""] + list(dict.fromkeys(known)) + sorted(extra)
 
+    # Spending categories first, then income ones (the table marks them "(income)").
     return merged(expense_cats + income_cats, "category"), merged(accounts, "account", "to_account")
 
 
@@ -371,23 +372,56 @@ def new_names(names, rows):
 
 
 def budget_plan(conn, edited):
-    """Per file: (rows ready to save, already-in-budget flags), plus rows needing attention."""
+    """Per file: (rows ready to save, already-in-budget flags), plus rows needing attention.
+
+    Also returns each row's status, indexed like edited: "new" (will be added),
+    "already" (in the budget), "fix" (needs a fix first) or "skip".
+    """
     edited = edited.copy()
     edited["date"] = edited["date"].map(lambda d: d.isoformat() if pd.notna(d) and d else "")
     plan, incomplete = {}, []
+    status = pd.Series("skip", index=edited.index, dtype=object)
     for name, group in edited.groupby("file", sort=False):
-        ready = []
-        for p in group.to_dict("records"):
+        ready, ready_idx = [], []
+        for idx, p in zip(group.index, group.to_dict("records")):
             problem = budget_load.row_problems(p)
             if problem:
                 incomplete.append(f"{p['description'] or 'A row'} ({p['date']}, {name}): {problem}")
+                status[idx] = "fix"
             elif p["import_as"] != "Skip":
                 ready.append(p)
+                ready_idx.append(idx)
         rows = budget_load.proposals_to_db_rows(ready)
         exists = budget_load.existing_keys(conn, rows) if conn is not None else [False] * len(rows)
+        for idx, e in zip(ready_idx, exists):
+            status[idx] = "already" if e else "new"
         plan[name] = (rows, exists)
     skipped = int((edited["import_as"].fillna("Skip") == "Skip").sum())
-    return plan, incomplete, skipped
+    return plan, incomplete, skipped, status
+
+
+# The Status column of the Add to budget table: label and color per status.
+# (Streamlit only colors columns that can't be edited, so the color goes on
+# Status and Note rather than the whole row.)
+STATUS_LABELS = {"new": "➕ Will add", "already": "In budget", "skip": "Skipped", "fix": "⚠ Needs a fix"}
+STATUS_STYLES = {
+    "new": "background-color: #0f7c86; color: white; font-weight: 600",
+    "fix": "background-color: #f0a35e; color: #1c222b; font-weight: 600",
+    "already": "color: #6b7480",
+    "skip": "color: #8a929c; font-style: italic",
+}
+STATUS_KEYS = {label: key for key, label in STATUS_LABELS.items()}
+
+
+def with_edits(df, state):
+    """df with the table's pending edits applied (from the data_editor's session state)."""
+    current = df.copy()
+    for row, changes in (state or {}).get("edited_rows", {}).items():
+        for col, value in changes.items():
+            if col == "date" and value:
+                value = pd.to_datetime(value, errors="coerce").date()
+            current.at[int(row), col] = value
+    return current
 
 
 def plural(n, word, many=None):
@@ -433,12 +467,22 @@ def render_budget_table(conn, path, df, remember=()):
 
     names = budget_names(conn)
     categories, accounts = budget_options(names, df)
+    income_only = set(names[1]) - set(names[0])
     digest = hashlib.sha1(df.to_json().encode("utf-8")).hexdigest()[:12]
+    key = f"budget_editor_{digest}"
+    *_, status = budget_plan(conn, with_edits(df, st.session_state.get(key)))
+    shown = df.assign(status=status.map(STATUS_LABELS))
+    styled = shown.style.map(lambda label: STATUS_STYLES[STATUS_KEYS[label]], subset=["status"])
+    styled = styled.apply(lambda col: [STATUS_STYLES[status[i]] for i in col.index], subset=["reason"])
+    st.caption("**Status** shows what happens to each row: **➕ Will add** rows are new, "
+               "*In budget* rows are already there, and **⚠ Needs a fix** rows are left out until fixed.")
     edited = st.data_editor(
-        df, key=f"budget_editor_{digest}", hide_index=True, use_container_width=True,
-        num_rows="fixed", disabled=["reason", "file"],
-        column_order=list(BUDGET_COLUMNS),
+        styled, key=key, hide_index=True, use_container_width=True,
+        num_rows="fixed", disabled=["status", "reason", "file"],
+        column_order=["status", *BUDGET_COLUMNS],
         column_config={
+            "status": st.column_config.TextColumn(
+                "Status", help="What Add to budget will do with this row", pinned=True, width=125),
             "import_as": st.column_config.SelectboxColumn(
                 BUDGET_COLUMNS["import_as"], options=budget_load.IMPORT_KINDS, required=True,
                 help="Expense, Income, Transfer between your accounts, or Skip (don't add)"),
@@ -447,8 +491,9 @@ def render_budget_table(conn, path, df, remember=()):
                 BUDGET_COLUMNS["amount"], format="dollar",
                 help="For expenses, a negative amount is a refund or credit"),
             "description": st.column_config.TextColumn(BUDGET_COLUMNS["description"], width="medium"),
-            "category": st.column_config.SelectboxColumn(BUDGET_COLUMNS["category"], options=categories,
-                                                         help="Not used for transfers"),
+            "category": st.column_config.SelectboxColumn(
+                BUDGET_COLUMNS["category"], options=categories, help="Not used for transfers",
+                format_func=lambda n: f"{n} (income)" if n in income_only and "income" not in n.lower() else n),
             "account": st.column_config.SelectboxColumn(
                 BUDGET_COLUMNS["account"], options=accounts,
                 help="Card or account it was paid from / deposited into. For transfers: where the money came from"),
@@ -460,7 +505,7 @@ def render_budget_table(conn, path, df, remember=()):
         },
     )
 
-    plan, incomplete, skipped = budget_plan(conn, edited)
+    plan, incomplete, skipped, _ = budget_plan(conn, edited)
     new_rows = [r for rows, exists in plan.values() for r, e in zip(rows, exists) if not e]
     already = sum(sum(exists) for _, exists in plan.values())
     kinds = pd.Series([r["kind"] for r in new_rows], dtype=object).value_counts()

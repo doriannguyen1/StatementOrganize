@@ -369,7 +369,12 @@ def _transactions(conn):
         "To account": df["to_account"].fillna(""),
         "Notes": df["notes"].fillna(""),
     })
-    cat_names = sorted({c["name"] for c in categories}, key=str.lower)
+    # Spending categories first, in their order, then income ones marked "(income)".
+    spend = [c["name"] for c in categories if c["kind"] == "expense" and not c["archived"]]
+    earn = [c["name"] for c in categories if c["kind"] == "income" and not c["archived"]]
+    used = set(view["Category"]) - {""}
+    cat_names = list(dict.fromkeys(spend + earn + sorted(used - set(spend) - set(earn), key=str.lower)))
+    income_only = set(earn) - set(spend)
     version = st.session_state.get("txn_v", 0)
     key = f"txn_editor_{version}_{int(pd.util.hash_pandas_object(view, index=False).sum())}"
     edited = st.data_editor(
@@ -381,7 +386,9 @@ def _transactions(conn):
                 "Amount", format="dollar", required=True,
                 help="Spending: positive = spent, negative = refund"),
             "Description": st.column_config.TextColumn("Description", width="medium"),
-            "Category": st.column_config.SelectboxColumn("Category", options=[""] + cat_names),
+            "Category": st.column_config.SelectboxColumn(
+                "Category", options=[""] + cat_names,
+                format_func=lambda n: f"{n} (income)" if n in income_only and "income" not in n.lower() else n),
             "Account": st.column_config.SelectboxColumn(
                 "Account", options=[""] + acct_names, help="Paid from / deposited to / transfer from"),
             "To account": st.column_config.SelectboxColumn(
@@ -628,49 +635,57 @@ def _hidden_filter(view, key, noun):
 
 def _categories_tab(conn):
     st.caption("Rename a category by editing its name: its history comes along. Add one in the "
-               "empty row at the bottom. Instead of deleting, tick **Hidden**.")
+               "empty row at the bottom of a table. Instead of deleting, tick **Hidden**.")
     cats = bdb.list_categories(conn, include_archived=True)
     df = pd.DataFrame(cats, columns=["id", "name", "kind", "sort_order", "use_rollover",
                                      "initial_rollover_cents", "in_monthly_total", "archived"])
-    df = df.sort_values(["kind", "sort_order", "name"], key=lambda s: s.map({"expense": 0, "income": 1})
-                        if s.name == "kind" else s)
+    for kind, title in (("expense", "Spending categories"), ("income", "Income categories")):
+        st.subheader(title)
+        _category_table(conn, df[df["kind"] == kind].sort_values(["sort_order", "name"]), kind)
+
+
+def _category_table(conn, df, kind):
+    """One Plan & setup table of categories of one kind (expense or income)."""
+    spending = kind == "expense"
     view = pd.DataFrame({
-        "id": df["id"], "Name": df["name"], "Type": df["kind"], "Order": df["sort_order"],
+        "id": df["id"], "Name": df["name"], "Order": df["sort_order"],
         "Rolls over": df["use_rollover"].astype(bool),
         "Starting rollover": df["initial_rollover_cents"] / 100.0,
         "Count in monthly total": df["in_monthly_total"].astype(bool),
         "Hidden": df["archived"].astype(bool),
     })
-    view = _hidden_filter(view, "cats", "categories")
+    view = _hidden_filter(view, f"cats_{kind}", "categories")
     version = st.session_state.get("cat_v", 0)
     edited = st.data_editor(
-        view, key=f"budget_cats_{version}_{len(view)}", hide_index=True, num_rows="add",
+        view, key=f"budget_cats_{kind}_{version}_{len(view)}", hide_index=True, num_rows="add",
         column_config={
             "id": None,
             "Name": st.column_config.TextColumn("Name", required=True),
-            "Type": st.column_config.SelectboxColumn(
-                "Type", options=["expense", "income"], required=True, default="expense",
-                help="expense = spending, income = money coming in"),
             "Order": st.column_config.NumberColumn("Order", step=1, help="Lower numbers are listed first"),
+            # Rollover and the monthly total only apply to spending.
             "Rolls over": st.column_config.CheckboxColumn(
-                "Rolls over", help="Unspent budget carries into the next months (resets each January)"),
+                "Rolls over", help="Unspent budget carries into the next months (resets each January)")
+            if spending else None,
             "Starting rollover": st.column_config.NumberColumn(
-                "Starting rollover", format="dollar", help="Amount carried in at the start of the year"),
+                "Starting rollover", format="dollar", help="Amount carried in at the start of the year")
+            if spending else None,
             "Count in monthly total": st.column_config.CheckboxColumn(
                 "Count in monthly total",
-                help="Untick for things like rent that you don't want in “Spent this month”"),
+                help="Untick for things like rent that you don't want in “Spent this month”")
+            if spending else None,
             "Hidden": st.column_config.CheckboxColumn("Hidden", help="Hide from lists and the plan"),
         },
     )
-    if st.button("Save categories", type="primary", key="cats_save"):
+    label = "Save spending categories" if spending else "Save income categories"
+    if st.button(label, type="primary", key=f"cats_save_{kind}"):
         rows = [{
-            "id": r["id"], "name": r["Name"], "kind": r["Type"] or "expense",
+            "id": r["id"], "name": r["Name"], "kind": kind,
             "sort_order": r["Order"] if not pd.isna(r["Order"]) else 999,
-            "use_rollover": r["Rolls over"],
+            "use_rollover": False if pd.isna(r["Rolls over"]) else r["Rolls over"],
             "initial_rollover_cents": None if pd.isna(r["Starting rollover"])
             else round(r["Starting rollover"] * 100),
             "in_monthly_total": True if pd.isna(r["Count in monthly total"]) else r["Count in monthly total"],
-            "archived": r["Hidden"],
+            "archived": False if pd.isna(r["Hidden"]) else r["Hidden"],
         } for r in edited.to_dict("records")]
         try:
             updated, added = br.save_categories(conn, rows)
