@@ -95,6 +95,14 @@ CREATE TABLE IF NOT EXISTS account_checks (
     PRIMARY KEY (account_id, month)
 );
 
+-- Statement rows the user deleted from the budget: adding the same statement
+-- again doesn't bring them back (matched by import_key).
+CREATE TABLE IF NOT EXISTS deleted_imports (
+    import_key  TEXT PRIMARY KEY,
+    description TEXT NOT NULL DEFAULT '',
+    deleted_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS ix_txn_date     ON transactions(date);
 CREATE INDEX IF NOT EXISTS ix_txn_category ON transactions(category_id);
 CREATE INDEX IF NOT EXISTS ix_txn_account  ON transactions(account_id);
@@ -264,9 +272,13 @@ def insert_transactions(conn, rows, source):
         })
     keys = make_import_keys(prepared)
 
+    deleted = deleted_import_keys(conn, keys)
     inserted = skipped = 0
     with conn:
         for r, key in zip(prepared, keys):
+            if key in deleted:  # deleted from the budget earlier: don't bring it back
+                skipped += 1
+                continue
             cat_kind = "income" if r["kind"] == "income" else "expense"
             cur = conn.execute(
                 "INSERT OR IGNORE INTO transactions"
@@ -282,6 +294,26 @@ def insert_transactions(conn, rows, source):
             else:
                 skipped += 1
     return inserted, skipped
+
+
+def deleted_import_keys(conn, keys):
+    """Which of these import keys belong to statement rows deleted from the budget."""
+    keys, found = list(keys), set()
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        found.update(r[0] for r in conn.execute(
+            "SELECT import_key FROM deleted_imports WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
+    return found
+
+
+def remember_deleted(conn, txn_ids):
+    """Record statement-imported transactions about to be deleted, so adding the
+    statement again doesn't bring them back. Call inside the deleting transaction."""
+    for txn_id in txn_ids:
+        conn.execute(
+            "INSERT OR IGNORE INTO deleted_imports(import_key, description) "
+            "SELECT import_key, description FROM transactions "
+            "WHERE id = ? AND import_key IS NOT NULL AND source LIKE 'csv:%'", (int(txn_id),))
 
 
 def month_bounds(month):

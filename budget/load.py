@@ -18,6 +18,7 @@ Rules (matching how the Budget 2026 sheet records things):
 """
 
 import difflib
+import itertools
 import os
 import re
 from datetime import date, timedelta
@@ -270,6 +271,7 @@ def existing_keys(conn, rows):
         chunk = keys[i:i + 500]
         q = "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk))
         found.update(r[0] for r in conn.execute(q, chunk))
+    found |= budget_db.deleted_import_keys(conn, keys)  # deleted earlier: never re-added
     return [k in found for k in keys]
 
 
@@ -305,7 +307,24 @@ def _exact_keys(conn, active):
         chunk = keys[i:i + 500]
         present.update(r[0] for r in conn.execute(
             "SELECT import_key FROM transactions WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
+    present |= budget_db.deleted_import_keys(conn, keys)
     return exact_keys, present
+
+
+def _moves(p, kind):
+    """{(ACCOUNT, +1/-1)}: which way a proposal moves money on each account."""
+    a, t = budget_db.clean_name(p["account"]).upper(), budget_db.clean_name(p.get("to_account", "")).upper()
+    if kind == "transfer":
+        return {(a, -1), (t, 1)} - {("", -1), ("", 1)}
+    return {(a, 1 if kind == "income" else -1)}
+
+
+def _moves_row(c):
+    """The same for a budget transaction row (account names upper-cased)."""
+    a, t = c["account"] or "", c["to_account"] or ""
+    if c["kind"] == "transfer":
+        return {(a, -1), (t, 1)} - {("", -1), ("", 1)}
+    return {(a, 1 if c["kind"] == "income" else -1)}
 
 
 def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
@@ -350,16 +369,20 @@ def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
             continue
         kind = p["import_as"].lower()
         cents = budget_db.to_cents(p["amount"])
-        account = budget_db.clean_name(p["account"]).upper()
+        accounts = {a for a, _ in _moves(p, kind)}
         day = date.fromisoformat(p["date"])
         best = None
         for c in candidates:
-            if c["id"] in claimed or (c["account"] or "") != account:
+            if c["id"] in claimed or not (accounts & {c["account"] or "", c["to_account"] or ""}):
                 continue
-            same = c["kind"] == kind and c["amount_cents"] == cents
+            moves = _moves(p, kind) & _moves_row(c)
+            same = c["kind"] == kind and c["amount_cents"] == cents and bool(moves)
             refund_vs_income = (kind == "expense" and cents < 0 and c["kind"] == "income"
                                 and c["amount_cents"] == -cents)
-            if not (same or refund_vs_income):
+            # The same money moving the same way on the statement's account, recorded
+            # as another kind (a Zelle from yourself as income instead of a transfer).
+            moved = c["amount_cents"] == cents and bool(moves)
+            if not (same or refund_vs_income or moved):
                 continue
             gap = abs((date.fromisoformat(c["date"]) - day).days)
             if gap > days:
@@ -383,39 +406,71 @@ def flag_possible_duplicates(conn, proposals, days=NEAR_MATCH_DAYS):
 SPLIT_CATEGORY = "Fronting The Check"
 
 
-def _find_split(p, groups, used, days, adds_up):
-    """The closest unused group of budget rows for statement row p: one that adds
-    up to it (adds_up) or one with a Fronting The Check part that doesn't."""
+_MERCHANT_PREFIX = re.compile(r"^(TST\s*\*|SQ\s*\*|SP\s+|CL\s*\*|PY\s*\*|DD\s*\*|PAYPAL\s*\*|TOAST\s*\*)\s*")
+
+
+def merchant_key(description):
+    """The first real word of a description, for matching split parts named
+    differently from the card ("SUSHI BAR _1", "Pizzeria 1/1 (Mine)",
+    "TST*CORNER CAFE" -> SUSHI, PIZZERIA, NEVER)."""
+    text = _MERCHANT_PREFIX.sub("", _norm(description))
+    words = re.findall(r"[A-Z]{3,}", text)
+    return words[0] if words else text
+
+
+def _find_split(p, candidates, used, days, adds_up):
+    """The closest unused budget rows for statement row p: 2-4 rows that add up
+    to it (adds_up), or the rows on one date, including a Fronting The Check
+    part, that don't. Candidates must be the same account and merchant."""
     cents = budget_db.to_cents(p["amount"])
     account = budget_db.clean_name(p["account"]).upper()
     day = date.fromisoformat(p["date"])
-    best = None
-    for key, rows in groups.items():
-        acct, d, desc = key
-        if acct != account or key in used:
+    merchant = merchant_key(p["description"])
+    near = []
+    for r in candidates:
+        if r["id"] in used or r["account"] != account:
             continue
-        gap = abs((date.fromisoformat(d) - day).days)
-        if gap > days or _similarity(desc, p["description"]) < 0.8:
-            continue
+        gap = abs((date.fromisoformat(r["date"]) - day).days)
+        if gap <= days and (r["merchant"] == merchant
+                            or _similarity(r["description"], p["description"]) >= 0.8):
+            near.append((gap, r))
+    near.sort(key=lambda x: x[0])
+    near = [r for _, r in near[:10]]
+    if adds_up:
+        best = None
+        for size in (2, 3, 4):
+            for combo in itertools.combinations(near, size):
+                if sum(r["amount_cents"] for r in combo) != cents:
+                    continue
+                spread = len({r["date"] for r in combo})
+                gap = max(abs((date.fromisoformat(r["date"]) - day).days) for r in combo)
+                score = (spread, gap, size)
+                if best is None or score < best[0]:
+                    best = (score, list(combo))
+            if best:
+                break
+        return None if best is None else (best[1], cents)
+    by_date = {}
+    for r in near:
+        by_date.setdefault(r["date"], []).append(r)
+    for d in sorted(by_date, key=lambda d: abs((date.fromisoformat(d) - day).days)):
+        rows = by_date[d]
         total = sum(r["amount_cents"] for r in rows)
-        if adds_up:
-            ok = len(rows) >= 2 and total == cents
-        else:  # one charge as a single transaction is the usual duplicate checks' job
-            ok = total != cents and any(r["category"] == SPLIT_CATEGORY for r in rows)
-        if ok and (best is None or gap < best[0]):
-            best = (gap, key, rows, total)
-    return None if best is None else best[1:]
+        if total != cents and any(r["category"] == SPLIT_CATEGORY for r in rows):
+            return rows, total
+    return None
 
 
 def flag_splits(conn, proposals, days=NEAR_MATCH_DAYS):
     """Check statement charges against splits already in the budget.
 
     A split is one charge recorded as two or more expenses (e.g. your share in
-    Eating Out and the rest in Fronting The Check): same account and
-    description, same date, dated within `days` of the charge. If a split adds
-    up to the charge, the row is set to Skip as already in the budget. If a
-    group that includes a Fronting The Check part doesn't add up, the row is set
-    to Skip too (adding it would count the charge twice) and listed as off.
+    Eating Out and the rest in Fronting The Check) on the same account and
+    merchant, dated within `days` of the charge; the parts may be named
+    differently ("SUSHI BAR _1", "SUSHI BAR _2"). If 2-4 parts add up to the
+    charge, the row is set to Skip as already in the budget. If the parts on a
+    date, including a Fronting The Check part, don't add up, the row is set to
+    Skip too (adding it would count the charge twice) and listed as off.
 
     Run after flag_possible_duplicates. Modifies proposals in place; returns
     (matched, off): lists of (proposal, note).
@@ -426,28 +481,31 @@ def flag_splits(conn, proposals, days=NEAR_MATCH_DAYS):
     active = [p for p in proposals if p["import_as"] == "Expense" and p["date"] and p["amount"] is not None]
     if not active:
         return matched, off
-    dates = sorted(p["date"] for p in active)
+    exact_keys, present = _exact_keys(conn, active)
+    active = [p for p in active if exact_keys[id(p)] not in present]
+    dates = sorted(p["date"] for p in active) or [date.today().isoformat()]
     lo = (date.fromisoformat(dates[0]) - timedelta(days=days)).isoformat()
     hi = (date.fromisoformat(dates[-1]) + timedelta(days=days)).isoformat()
-    groups = {}
+    candidates = []
     for r in conn.execute(
-            "SELECT t.id, t.date, t.amount_cents, t.description, UPPER(a.name) AS account, k.name AS category "
+            "SELECT t.id, t.date, t.amount_cents, t.description, t.import_key, UPPER(a.name) AS account, "
+            "       k.name AS category "
             "FROM transactions t JOIN accounts a ON a.id = t.account_id "
             "LEFT JOIN categories k ON k.id = t.category_id "
             "WHERE t.kind = 'expense' AND t.date BETWEEN ? AND ?", (lo, hi)):
-        groups.setdefault((r["account"], r["date"], _norm(r["description"])), []).append(dict(r))
-    exact_keys, present = _exact_keys(conn, active)
-    active = [p for p in active if exact_keys[id(p)] not in present]
+        if r["import_key"] in present:
+            continue  # matched exactly by a row in this upload
+        candidates.append(dict(r, merchant=merchant_key(r["description"])))
     used = set()
     for adds_up in (True, False):  # match splits that add up before calling any off
         for p in active:
             if p["import_as"] == "Skip":
                 continue
-            found = _find_split(p, groups, used, days, adds_up)
+            found = _find_split(p, candidates, used, days, adds_up)
             if found is None:
                 continue
-            key, rows, total = found
-            used.add(key)
+            rows, total = found
+            used.update(r["id"] for r in rows)
             cents = budget_db.to_cents(p["amount"])
             parts = " + ".join(f"${r['amount_cents'] / 100:,.2f} {r['category'] or 'no category'}" for r in rows)
             p["import_as"] = "Skip"
