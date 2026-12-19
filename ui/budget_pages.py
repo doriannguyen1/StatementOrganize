@@ -888,35 +888,41 @@ def subscriptions_page():
 def _sub_table(df):
     return pd.DataFrame({
         "Name": df["Name"], "Category": df["Category"],
+        "How often": [br.SUB_FREQUENCIES.get(int(e), "") for e in df["every_months"]],
         "Each month": df["usual_cents"] / 100.0, "Per year": df["yearly_cents"] / 100.0,
         "Charges": df["charges"],
         "First charge": pd.to_datetime(df["first_date"]).dt.date,
         "Last charge": pd.to_datetime(df["last_date"]).dt.date,
+        "Added by": df["source"].map({"yours": "You", "found": "Found"}),
     })
 
 
 SUB_COLUMNS = {
-    "Each month": MONEY, "Per year": MONEY,
+    "Each month": st.column_config.NumberColumn(
+        "Each month", format="dollar", help="For ones that charge less often, the cost spread over each month"),
+    "Per year": MONEY,
     "First charge": st.column_config.DateColumn(format="MMM D, YYYY"),
     "Last charge": st.column_config.DateColumn(format="MMM D, YYYY"),
+    "Added by": st.column_config.TextColumn(
+        "Added by", help="Found: spotted in your transactions. You: added below."),
 }
 
 
 def _subscriptions(conn):
     st.title("Subscriptions")
     st.caption("Charges from the same place, at about the same price, on about the same day "
-               "each month for at least three months. Found from your transactions, so "
-               "double-check anything that looks off.")
-    subs = br.find_subscriptions(conn)
+               "each month for at least three months, plus any you add yourself. Found from your "
+               "transactions, so double-check anything that looks off.")
+    subs = br.all_subscriptions(conn)
     active, stopped = subs[subs["active"]], subs[~subs["active"]]
     if subs.empty:
-        st.info("No monthly charges found yet. They show up after three months of statements.")
-        return
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Active subscriptions", len(active), border=True)
-    c2.metric("Each month", _money(int(active["usual_cents"].sum())), border=True)
-    c3.metric("Per year", _money(int(active["yearly_cents"].sum())), border=True)
+        st.info("No monthly charges found yet. They show up after three months of statements, "
+                "or add your own below.")
+    else:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Active subscriptions", len(active), border=True)
+        c2.metric("Each month", _money(int(active["usual_cents"].sum())), border=True)
+        c3.metric("Per year", _money(int(active["yearly_cents"].sum())), border=True)
 
     if not active.empty:
         st.subheader("What they cost a year")
@@ -926,3 +932,57 @@ def _subscriptions(conn):
         st.subheader("No longer charging")
         st.caption("No charge in the last 45 days: canceled, paused, or billed some other way now.")
         st.dataframe(_sub_table(stopped), hide_index=True, column_config=SUB_COLUMNS)
+
+    _add_subscription_form(conn)
+    _remove_subscriptions(conn, subs)
+
+
+def _add_subscription_form(conn):
+    with st.expander("➕ Add a subscription"):
+        st.caption("For ones the app can't spot by itself, like yearly plans or ones that just started.")
+        with st.form("add_sub", clear_on_submit=True):
+            c1, c2, c3 = st.columns([3, 2, 2])
+            name = c1.text_input("Name", placeholder="e.g. Costco membership")
+            amount = c2.number_input("Cost each time ($)", min_value=0.0, step=1.0, format="%.2f")
+            every = c3.selectbox("How often", list(br.SUB_FREQUENCIES), format_func=br.SUB_FREQUENCIES.get)
+            match = st.text_input(
+                "On your statement as (optional)", placeholder="e.g. COSTCO MEMBERSHIP",
+                help="Part of the description its charges have. Used to show when it last charged; "
+                     "a found subscription with this text is replaced by this one.")
+            if st.form_submit_button("Add subscription", type="primary"):
+                try:
+                    br.add_my_subscription(conn, name, round(amount * 100), every, match)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    _flash(f"Added {name.strip()}.")
+                    st.rerun()
+
+
+def _remove_subscriptions(conn, subs):
+    hidden = br.hidden_subscriptions(conn)
+    if subs.empty and not hidden:
+        return
+    with st.expander("✖️ Remove or restore a subscription"):
+        if not subs.empty:
+            labels = {k: f"{n} ({'yours' if src == 'yours' else 'found'})"
+                      for k, n, src in zip(subs["key"], subs["Name"], subs["source"])}
+            pick = st.selectbox("Remove", list(labels), format_func=labels.get, index=None,
+                                placeholder="Pick a subscription",
+                                help="Found ones that aren't really subscriptions are hidden (you can "
+                                     "restore them below). Ones you added are deleted.")
+            if st.button("Remove", disabled=pick is None, key="sub_remove"):
+                row = subs[subs["key"] == pick].iloc[0]
+                if row["source"] == "yours":
+                    br.delete_my_subscription(conn, row["id"])
+                else:
+                    br.hide_subscription(conn, pick, row["Name"])
+                _flash(f"Removed {row['Name']}.")
+                st.rerun()
+        if hidden:
+            back = st.selectbox("Restore a removed one", list(hidden), format_func=hidden.get,
+                                index=None, placeholder="Pick one to bring back")
+            if st.button("Restore", disabled=back is None, key="sub_restore"):
+                br.unhide_subscription(conn, back)
+                _flash(f"Restored {hidden[back]}.")
+                st.rerun()
