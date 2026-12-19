@@ -49,6 +49,40 @@ def _md_money(cents):
     return _money(cents).replace("$", "\\$")
 
 
+# Money colors: green for money in or left over, red for over budget, owed or lost.
+GREEN = "color: #13723a; font-weight: 600"
+RED = "color: #b42318; font-weight: 600"
+BOLD = "font-weight: 700"
+
+
+def _whole_dollars(value):
+    """A dollar amount rounded to the dollar, for wide tables: $1,235 / -$12 / blank."""
+    if value is None or pd.isna(value):
+        return ""
+    return f"-${abs(value):,.0f}" if value < 0 else f"${value:,.0f}"
+
+
+def _sign_color(value):
+    if not isinstance(value, (int, float)) or pd.isna(value) or abs(value) < 0.005:
+        return ""
+    return GREEN if value > 0 else RED
+
+
+def _colored(df, signed=(), green=(), total=True, whole_dollars=()):
+    """df styled for st.dataframe: signed columns green when positive and red when
+    negative, green columns always green (income), a bold last row when total is
+    True, and whole_dollars columns rounded to the dollar (wide tables)."""
+    styler = df.style.format(_whole_dollars, subset=list(whole_dollars))
+    if signed:
+        styler = styler.map(_sign_color, subset=list(signed))
+    if green:
+        styler = styler.map(lambda v: GREEN if _sign_color(v) else "", subset=list(green))
+    if total and len(df):
+        last = df.index[-1]
+        styler = styler.apply(lambda row: [BOLD if row.name == last else ""] * len(row), axis=1)
+    return styler
+
+
 def _month_label(month):
     return datetime.date(int(month[:4]), int(month[5:7]), 1).strftime("%B %Y")
 
@@ -131,8 +165,10 @@ def _monthly(conn):
               delta_color="normal", border=True,
               help=f"Planned income: {_md_money(t['planned_income_cents'])}")
     saved = t["saved_cents"]
+    income = t["actual_income_cents"]
     c3.metric("Saved this month" if saved >= 0 else "Spent from savings this month",
-              _money(abs(saved)), border=True, help="Income minus spent this month")
+              _money(abs(saved)), border=True, help="Income minus spent this month",
+              delta=f"{saved / income:+.0%} of income" if income > 0 else None, delta_color="normal")
     notes = [f"Planned spending {_md_money(t['planned_expenses_cents'])} · "
              f"planned income {_md_money(t['planned_income_cents'])}."]
     if t["excluded_categories"]:
@@ -164,7 +200,7 @@ def _monthly(conn):
     view = _total_row(view, "Category", sum_cols=["Budgeted", "Spent", "Remaining"])
     view.loc[view.index[-1], ["Rollover", "Status"]] = [_money(int(e["rollover_cents"].fillna(0).sum())), ""]
     st.dataframe(
-        view, hide_index=True,
+        _colored(view, signed=["Remaining"]), hide_index=True,
         column_config={
             "Budgeted": MONEY, "Spent": MONEY, "Remaining": MONEY,
             "Rollover": st.column_config.TextColumn(
@@ -183,8 +219,8 @@ def _monthly(conn):
     iview = pd.DataFrame({"Category": inc["Category"], "Planned": inc["planned_cents"] / 100.0,
                           "Actual": inc["actual_cents"] / 100.0, "Difference": inc["diff_cents"] / 100.0})
     iview = _total_row(iview, "Category", sum_cols=["Planned", "Actual", "Difference"])
-    st.dataframe(iview, hide_index=True,
-                 column_config={"Planned": MONEY, "Actual": MONEY, "Difference": MONEY})
+    st.dataframe(_colored(iview, green=["Actual"], signed=["Difference"]),
+                 hide_index=True, column_config={"Planned": MONEY, "Actual": MONEY, "Difference": MONEY})
 
     # Accounts
     st.subheader("Accounts")
@@ -209,7 +245,8 @@ def _accounts_table(conn, month, acc):
     aview["Checked"] = aview["Checked"].astype(bool)
 
     edited = st.data_editor(
-        aview, hide_index=True, key=f"acct_checks_{month}_{st.session_state.get('acct_v', 0)}",
+        _colored(aview, signed=["Balance"]), hide_index=True,
+        key=f"acct_checks_{month}_{st.session_state.get('acct_v', 0)}",
         height=35 * (len(aview) + 1) + 3,  # every row, so the Total box is in view
         disabled=["Account", "Spent", "Balance", "Type"],
         column_config={
@@ -265,8 +302,11 @@ def _annual(conn):
     # Leave out categories with nothing all year.
     for k in ("income", "expenses"):
         a[k] = a[k][a[k][br.MONTH_LABELS].ne(0).any(axis=1)].reset_index(drop=True)
-    money_cols = {c: MONEY for c in br.MONTH_LABELS + ["Total", "Average"]}
-    money_cols["Average"] = st.column_config.NumberColumn("Monthly average", format="dollar")
+    # Amounts are rounded to the dollar by _colored (whole_dollars). Fixed widths make
+    # a narrow window scroll sideways instead of cutting numbers off.
+    money_cols = {c: st.column_config.Column(c, width=82) for c in br.MONTH_LABELS}
+    money_cols["Total"] = st.column_config.Column("Total", width=96)
+    money_cols["Average"] = st.column_config.Column("Monthly average", width=120)
 
     summary = br.grid_dollars(a["summary"]).rename(columns={"Row": ""})
     t = a["summary"].set_index("Row")["Total"]
@@ -274,8 +314,19 @@ def _annual(conn):
     c1.metric(f"Income in {year}", _money(t["Income"]), border=True)
     c2.metric(f"Spending in {year}", _money(t["Expenses"]), border=True)
     c3.metric("Saved" if t["Net savings"] >= 0 else "Spent from savings",
-              _money(abs(t["Net savings"])), border=True)
-    st.dataframe(summary, hide_index=True, column_config=money_cols)
+              _money(abs(t["Net savings"])), border=True,
+              delta=f"{t['Net savings'] / t['Income']:+.0%} of income" if t["Income"] > 0 else None,
+              delta_color="normal")
+    cols = br.MONTH_LABELS + ["Total", "Average"]
+
+    def summary_row(row):  # Income green; Net savings green or red, and bold
+        label = row.iloc[0]
+        return [(GREEN if label == "Income" and _sign_color(v) else
+                 _sign_color(v) if label == "Net savings" else "") if c in cols else
+                (BOLD if label == "Net savings" else "") for c, v in row.items()]
+
+    st.dataframe(_colored(summary, total=False, whole_dollars=cols).apply(summary_row, axis=1),
+                 hide_index=True, column_config=money_cols)
     if a["left_out"]:
         st.caption("Spending leaves out " + ", ".join(f"{name} ({_money(c)})" for name, c in a["left_out"].items())
                    + ": it's money paid for others, so it's still in the table below and in what you saved. "
@@ -290,7 +341,8 @@ def _annual(conn):
     st.altair_chart(bc.monthly_savings(a["summary"]), use_container_width=True)
 
     st.subheader("Income by category")
-    st.dataframe(_with_grid_total(br.grid_dollars(a["income"])), hide_index=True,
+    income_grid = _with_grid_total(br.grid_dollars(a["income"]))
+    st.dataframe(_colored(income_grid, green=list(money_cols), whole_dollars=list(money_cols)), hide_index=True,
                  column_config=money_cols)
     st.subheader("Spending by category")
     ranked = bc.categories_by_total(a["expenses"])
@@ -304,8 +356,8 @@ def _annual(conn):
             st.altair_chart(trend, use_container_width=True)
         st.markdown(f"**Total for {year}**")
         st.altair_chart(bc.category_totals(a["expenses"]), use_container_width=True)
-    st.dataframe(_with_grid_total(br.grid_dollars(a["expenses"])), hide_index=True,
-                 column_config=money_cols)
+    st.dataframe(_colored(_with_grid_total(br.grid_dollars(a["expenses"])), whole_dollars=list(money_cols)),
+                 hide_index=True, column_config=money_cols)
 
 
 def _with_grid_total(df):
@@ -774,11 +826,13 @@ def _net_worth(conn):
     if len(df) > 1:
         prev = df.iloc[-2]
         month_change = now["net_worth_cents"] - prev["net_worth_cents"]
-        c2.metric(f"Change since {_month_label(prev['month'])}",
-                  f"{'+' if month_change >= 0 else '-'}{_money(abs(month_change))}", border=True)
         total_change = now["net_worth_cents"] - first["net_worth_cents"]
-        c3.metric(f"Change since {_month_label(first['month'])}",
-                  f"{'+' if total_change >= 0 else '-'}{_money(abs(total_change))}", border=True)
+        for col, start, change in ((c2, prev, month_change), (c3, first, total_change)):
+            col.metric(f"Change since {_month_label(start['month'])}",
+                       f"{'+' if change >= 0 else '-'}{_money(abs(change))}", border=True,
+                       delta=(f"{change / abs(start['net_worth_cents']):+.1%}"
+                              if start["net_worth_cents"] else ("up" if change >= 0 else "down")),
+                       delta_color="normal")
     st.altair_chart(bc.net_worth(df), use_container_width=True)
     st.caption("Balances at the end of each month from your accounts on Plan & setup: cash is "
                "checking and savings, debts are credit cards and loans. Investment balances only "
@@ -787,8 +841,9 @@ def _net_worth(conn):
     table = pd.DataFrame({"Month": [_month_label(m) for m in df["month"]]})
     for col, label in bc.NET_WORTH_SERIES:
         table[label] = df[col] / 100.0
-    st.dataframe(table.iloc[::-1], hide_index=True,
-                 column_config={label: MONEY for _, label in bc.NET_WORTH_SERIES})
+    labels = [label for _, label in bc.NET_WORTH_SERIES]
+    st.dataframe(_colored(table.iloc[::-1], signed=labels, total=False), hide_index=True,
+                 column_config={label: MONEY for label in labels})
 
 
 # ----------------------------------------------------------- subscriptions --
