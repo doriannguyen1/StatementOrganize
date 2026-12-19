@@ -14,6 +14,7 @@ from ui import charts as bc
 from budget import db as bdb
 from budget import load as bload
 from budget import reports as br
+from ui.common import income_labeler
 
 BUDGET_DB_PATH = os.environ.get("BUDGET_DB", str(bdb.DB_PATH))
 
@@ -275,7 +276,12 @@ def _annual(conn):
     c3.metric("Saved" if t["Net savings"] >= 0 else "Spent from savings",
               _money(abs(t["Net savings"])), border=True)
     st.dataframe(summary, hide_index=True, column_config=money_cols)
-    st.caption("Spending here includes every category (also ones left out of the monthly “Spent” total).")
+    if a["left_out"]:
+        st.caption("Spending leaves out " + ", ".join(f"{name} ({_money(c)})" for name, c in a["left_out"].items())
+                   + ": it's money paid for others, so it's still in the table below and in what you saved. "
+                   "Every other category counts, also ones left out of the monthly “Spent” total.")
+    else:
+        st.caption("Spending here includes every category (also ones left out of the monthly “Spent” total).")
 
     st.subheader("Income and spending by month")
     st.altair_chart(bc.income_vs_spending(a["summary"]), use_container_width=True)
@@ -320,10 +326,40 @@ def _transactions(conn):
     st.title("Transactions")
     categories = bdb.list_categories(conn, include_archived=True)
     accounts = bdb.list_accounts(conn, include_archived=True)
-    cat_by_id = {c["id"]: c for c in categories}
-    acct_names = [a["name"] for a in accounts]
+    start, end, filters = _transaction_filters(conn, categories, accounts)
+    df = br.query_transactions(conn, start=start, end=end, **filters)
+    st.markdown(_transaction_totals(df))
+    view = pd.DataFrame({"id": df["id"], "Date": pd.to_datetime(df["date"]).dt.date,
+                         **_transaction_columns(df)})
+    edited = _transaction_editor(view, categories, accounts)
+    st.caption("Click a cell to change it. To delete, tick the boxes on the left and press the 🗑️ icon. "
+               "Nothing is saved until you press **Save changes**.")
 
-    # --- filters
+    updates, deleted = _transaction_diff(df, view, edited)
+    b1, b2 = st.columns([1, 3])
+    label = "Save changes" + (f" ({len(updates)} edited, {len(deleted)} deleted)"
+                              if updates or deleted else "")
+    if b1.button(label, type="primary", disabled=not (updates or deleted)):
+        try:
+            n_upd, n_del = br.save_transaction_changes(conn, updates, deleted)
+        except ValueError as exc:
+            st.error(f"Nothing was saved. {exc}")
+        else:
+            _flash(f"Saved: {n_upd} edited, {n_del} deleted.")
+            _bump("txn_v")
+            st.rerun()
+
+    export = pd.DataFrame({"Date": df["date"], **_transaction_columns(df)})
+    b2.download_button("⬇️ Download these as CSV", export.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f"transactions_{start or 'all'}_to_{end or 'all'}.csv",
+                       mime=CSV_MIME, disabled=df.empty)
+
+    _add_transaction_form(conn, categories, accounts)
+
+
+def _transaction_filters(conn, categories, accounts):
+    """The filter box. Returns (start, end, keyword arguments for query_transactions)."""
+    cat_by_id = {c["id"]: c for c in categories}
     bounds = conn.execute("SELECT MIN(date), MAX(date) FROM transactions").fetchone()
     today = datetime.date.today()
     latest = datetime.date.fromisoformat(bounds[1]) if bounds[1] else today
@@ -344,23 +380,28 @@ def _transactions(conn):
                                      placeholder="All accounts")
     start = dates[0].isoformat() if len(dates) > 0 else None
     end = dates[1].isoformat() if len(dates) > 1 else start
-    df = br.query_transactions(
-        conn, start=start, end=end, kinds=kinds or None,
-        category_ids=[i for i in cat_choice if i is not None] if cat_choice else None,
-        include_uncategorized=None in cat_choice, account_ids=acct_choice or None, text=text)
+    return start, end, {
+        "kinds": kinds or None,
+        "category_ids": [i for i in cat_choice if i is not None] if cat_choice else None,
+        "include_uncategorized": None in cat_choice,
+        "account_ids": acct_choice or None,
+        "text": text,
+    }
 
-    # --- count and totals
+
+def _transaction_totals(df):
+    """'**N** transactions · spending $… · income $… · transfer $…'"""
     parts = [f"**{len(df)}** transactions"]
     for kind in ("expense", "income", "transfer"):
         sub = df[df["kind"] == kind]
         if len(sub):
             parts.append(f"{KIND_LABELS[kind].lower()} {_md_money(int(sub['amount_cents'].sum()))}")
-    st.markdown(" · ".join(parts))
+    return " · ".join(parts)
 
-    # --- editable table
-    view = pd.DataFrame({
-        "id": df["id"],
-        "Date": pd.to_datetime(df["date"]).dt.date,
+
+def _transaction_columns(df):
+    """The columns shown and exported for transactions, after Date."""
+    return {
         "Type": df["kind"].map(KIND_LABELS),
         "Amount": df["amount_cents"] / 100.0,
         "Description": df["description"],
@@ -368,16 +409,20 @@ def _transactions(conn):
         "Account": df["account"].fillna(""),
         "To account": df["to_account"].fillna(""),
         "Notes": df["notes"].fillna(""),
-    })
-    # Spending categories first, in their order, then income ones marked "(income)".
+    }
+
+
+def _transaction_editor(view, categories, accounts):
+    """The editable transactions table. Category choices: spending categories in
+    their order, then income ones (marked "(income)"), then any other names used."""
     spend = [c["name"] for c in categories if c["kind"] == "expense" and not c["archived"]]
     earn = [c["name"] for c in categories if c["kind"] == "income" and not c["archived"]]
     used = set(view["Category"]) - {""}
     cat_names = list(dict.fromkeys(spend + earn + sorted(used - set(spend) - set(earn), key=str.lower)))
-    income_only = set(earn) - set(spend)
+    acct_names = [a["name"] for a in accounts]
     version = st.session_state.get("txn_v", 0)
     key = f"txn_editor_{version}_{int(pd.util.hash_pandas_object(view, index=False).sum())}"
-    edited = st.data_editor(
+    return st.data_editor(
         view, key=key, hide_index=True, num_rows="delete", disabled=["Type"],
         column_config={
             "id": None,
@@ -387,8 +432,7 @@ def _transactions(conn):
                 help="Spending: positive = spent, negative = refund"),
             "Description": st.column_config.TextColumn("Description", width="medium"),
             "Category": st.column_config.SelectboxColumn(
-                "Category", options=[""] + cat_names,
-                format_func=lambda n: f"{n} (income)" if n in income_only and "income" not in n.lower() else n),
+                "Category", options=[""] + cat_names, format_func=income_labeler(set(earn) - set(spend))),
             "Account": st.column_config.SelectboxColumn(
                 "Account", options=[""] + acct_names, help="Paid from / deposited to / transfer from"),
             "To account": st.column_config.SelectboxColumn(
@@ -396,34 +440,6 @@ def _transactions(conn):
             "Notes": st.column_config.TextColumn("Notes"),
         },
     )
-    st.caption("Click a cell to change it. To delete, tick the boxes on the left and press the 🗑️ icon. "
-               "Nothing is saved until you press **Save changes**.")
-
-    updates, deleted = _transaction_diff(df, view, edited)
-    b1, b2 = st.columns([1, 3])
-    label = "Save changes" + (f" ({len(updates)} edited, {len(deleted)} deleted)"
-                              if updates or deleted else "")
-    if b1.button(label, type="primary", disabled=not (updates or deleted)):
-        try:
-            n_upd, n_del = br.save_transaction_changes(conn, updates, deleted)
-        except ValueError as exc:
-            st.error(f"Nothing was saved. {exc}")
-        else:
-            _flash(f"Saved: {n_upd} edited, {n_del} deleted.")
-            _bump("txn_v")
-            st.rerun()
-
-    export = pd.DataFrame({
-        "Date": df["date"], "Type": df["kind"].map(KIND_LABELS), "Amount": df["amount_cents"] / 100.0,
-        "Description": df["description"], "Category": df["category"].fillna(""),
-        "Account": df["account"].fillna(""), "To account": df["to_account"].fillna(""),
-        "Notes": df["notes"].fillna(""),
-    })
-    b2.download_button("⬇️ Download these as CSV", export.to_csv(index=False).encode("utf-8-sig"),
-                       file_name=f"transactions_{start or 'all'}_to_{end or 'all'}.csv",
-                       mime=CSV_MIME, disabled=df.empty)
-
-    _add_transaction_form(conn, categories, accounts)
 
 
 def _transaction_diff(df, view, edited):

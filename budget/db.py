@@ -296,14 +296,25 @@ def insert_transactions(conn, rows, source):
     return inserted, skipped
 
 
-def deleted_import_keys(conn, keys):
-    """Which of these import keys belong to statement rows deleted from the budget."""
+def _keys_in(conn, table, keys):
+    """Which of these import keys are in table (transactions or deleted_imports)."""
     keys, found = list(keys), set()
-    for i in range(0, len(keys), 500):
+    for i in range(0, len(keys), 500):  # SQLite caps the number of ? per query
         chunk = keys[i:i + 500]
         found.update(r[0] for r in conn.execute(
-            "SELECT import_key FROM deleted_imports WHERE import_key IN (%s)" % ",".join("?" * len(chunk)), chunk))
+            f"SELECT import_key FROM {table} WHERE import_key IN ({','.join('?' * len(chunk))})", chunk))
     return found
+
+
+def deleted_import_keys(conn, keys):
+    """Which of these import keys belong to statement rows deleted from the budget."""
+    return _keys_in(conn, "deleted_imports", keys)
+
+
+def known_import_keys(conn, keys):
+    """Which of these import keys are in the budget, or were deleted from it (so
+    adding the statement again must not bring them back)."""
+    return _keys_in(conn, "transactions", keys) | deleted_import_keys(conn, keys)
 
 
 def remember_deleted(conn, txn_ids):
